@@ -1,0 +1,17 @@
+# MinEdge OS — systemd-sysupdate Transfer: RootFS EROFS (Slot A/B)
+# Pasang di: /etc/sysupdate.d/10-minedge-root.transfer
+
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=https://updates.minedge.example/v1/x86-64/
+MatchPattern=minedge-os_@v.root-x86-64.erofs.xz
+
+[Target]
+Type=partition
+Path=auto
+MatchPartitionType=root-x86-64
+PartitionFlags=0
+ReadOnly=1

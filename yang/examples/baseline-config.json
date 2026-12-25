@@ -1,0 +1,105 @@
+{
+  "minedge-system:system": {
+    "hostname": "minedge-lab01",
+    "timezone": "Asia/Jakarta",
+    "management": {
+      "wan-management-enabled": false,
+      "session-timeout-seconds": 900,
+      "ssh-password-auth": false,
+      "require-mfa": true,
+      "ssh-port": 22,
+      "https-port": 443,
+      "netconf-port": 830,
+      "gnmi-port": 9339
+    },
+    "watchdog": {
+      "enabled": true,
+      "device": "/dev/watchdog",
+      "runtime-sec": 30
+    },
+    "ota-update": {
+      "channel": "stable",
+      "server-url": "https://updates.minedge.example/v1/x86-64/",
+      "boot-tries": 3,
+      "healthcheck-timeout-sec": 180
+    },
+    "rbac": {
+      "user": [
+        { "username": "admin", "role": "super-admin", "enabled": true },
+        { "username": "netops", "role": "net-ops", "enabled": true },
+        { "username": "auditor", "role": "sec-auditor", "enabled": true },
+        { "username": "gnmi-collector", "role": "telemetry-ro", "enabled": true }
+      ]
+    }
+  },
+  "minedge-firewall:firewall": {
+    "enabled": true,
+    "default-ipv6-inbound-policy": "drop",
+    "log-rate-per-minute": 5,
+    "flowtable": {
+      "enabled": true,
+      "hardware-offload": false
+    },
+    "ssh-bruteforce": {
+      "enabled": true,
+      "rate-per-minute": 5,
+      "burst": 3,
+      "timeout-minutes": 15
+    },
+    "nat": {
+      "masquerade-ipv4": true,
+      "mss-clamping": false
+    },
+    "management-access": {
+      "allowed-zones": ["lan"],
+      "tcp-ports": [22, 443, 830, 9339]
+    },
+    "zone": [
+      { "name": "wan", "interfaces": ["wan0"] },
+      { "name": "lan", "interfaces": ["lan0"] },
+      { "name": "dmz", "interfaces": ["dmz0"] },
+      { "name": "guest", "interfaces": ["guest0"] },
+      { "name": "iot", "interfaces": ["iot0"] }
+    ],
+    "zone-policy": [
+      { "name": "lan-to-wan", "from-zone": "lan", "to-zone": "wan", "action": "accept", "log": false },
+      { "name": "lan-to-dmz", "from-zone": "lan", "to-zone": "dmz", "action": "accept", "log": false },
+      { "name": "lan-to-iot", "from-zone": "lan", "to-zone": "iot", "action": "accept", "log": false },
+      { "name": "dmz-to-wan", "from-zone": "dmz", "to-zone": "wan", "action": "accept", "log": false },
+      { "name": "guest-to-wan", "from-zone": "guest", "to-zone": "wan", "action": "accept", "log": false },
+      { "name": "iot-to-wan", "from-zone": "iot", "to-zone": "wan", "action": "accept", "log": false },
+      { "name": "guest-block-lan", "from-zone": "guest", "to-zone": "lan", "action": "drop", "log": false },
+      { "name": "guest-block-dmz", "from-zone": "guest", "to-zone": "dmz", "action": "drop", "log": false },
+      { "name": "iot-block-lan", "from-zone": "iot", "to-zone": "lan", "action": "drop", "log": false },
+      { "name": "iot-block-dmz", "from-zone": "iot", "to-zone": "dmz", "action": "drop", "log": false }
+    ]
+  },
+  "minedge-ha:ha": {
+    "vrrp": {
+      "enabled": false,
+      "instance": [
+        {
+          "name": "lan-gw",
+          "vrid": 51,
+          "interface": "lan0",
+          "priority": 120,
+          "advert-interval-ms": 1000,
+          "preempt": false,
+          "virtual-ipv4": ["192.168.10.1/24"]
+        }
+      ]
+    },
+    "conntrack-sync": {
+      "enabled": false,
+      "interface": "ha0",
+      "peer-address": "10.255.0.2",
+      "mode": "ftfw"
+    },
+    "ecmp-healthcheck": {
+      "enabled": true,
+      "interval-sec": 5,
+      "fail-threshold": 3,
+      "target": ["1.1.1.1", "8.8.8.8"]
+    }
+  }
+}

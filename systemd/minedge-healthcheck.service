@@ -1,0 +1,26 @@
+[Unit]
+Description=MinEdge Post-Boot Healthcheck & Slot Commit (A/B Auto-Rollback)
+Documentation=file:///usr/share/doc/minedge/02-spesifikasi-mkosi-partisi-ab.md
+DefaultDependencies=no
+After=network-online.target systemd-networkd.service nftables.service frr.service unbound.service sysrepo-plugind.service
+Wants=network-online.target
+Before=systemd-boot-check-no-failures.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/minedge/minedge-healthcheck.sh
+TimeoutStartSec=180
+RemainAfterExit=yes
+# Hardening minimum sesuai prinsip isolasi layanan MinEdge
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadOnlyPaths=/etc /usr
+
+# Jika healthcheck gagal, sistem reboot agar systemd-boot menurunkan boot tries
+# dan melakukan auto-rollback ke slot A/B sehat sebelumnya.
+FailureAction=reboot
+
+[Install]
+WantedBy=multi-user.target

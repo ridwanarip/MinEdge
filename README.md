@@ -2,7 +2,7 @@
 
 Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan secara murni **Linux 7.3 LTS** (x86_64 UEFI), dikemas sebagai *immutable OS* berbasis **`mkosi`** (**UKI**, **`dm-verity`**, **UEFI Secure Boot**), dengan pembaruan atomik **A/B** dan *Single Source of Truth* melalui **`sysrepo` / YANG 1.1**.
 
-> **Status Repositori:** Dokumentasi arsitektur, spesifikasi turunan, dan template konfigurasi Fase 1 (baseline).
+> **Status Repositori:** Dokumentasi arsitektur, spesifikasi turunan, template konfigurasi Fase 1, skema YANG awal, unit `systemd` A/B, pipeline CI/CD, dan prototipe adapter `minedge-fwd`.
 
 ---
 
@@ -18,11 +18,33 @@ Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan 
 │   ├── 02-spesifikasi-mkosi-partisi-ab.md
 │   ├── 03-kontrak-yang-sysrepo-adapter.md
 │   └── 04-rencana-uji-dan-kepatuhan.md
-└── configs/
-    ├── mkosi.conf
-    ├── kernel-7.3-minedge.config
-    ├── nftables-baseline.conf
-    └── sysctl-router.conf
+├── configs/
+│   ├── mkosi.conf
+│   ├── kernel-7.3-minedge.config
+│   ├── nftables-baseline.conf
+│   └── sysctl-router.conf
+├── yang/
+│   ├── minedge-system.yang
+│   ├── minedge-firewall.yang
+│   ├── minedge-ha.yang
+│   └── examples/baseline-config.json
+├── systemd/
+│   ├── minedge-healthcheck.service
+│   └── sysupdate.d/
+│       ├── 10-minedge-root.transfer
+│       ├── 20-minedge-verity.transfer
+│       ├── 30-minedge-verity-sig.transfer
+│       └── 40-minedge-uki.transfer
+├── scripts/
+│   ├── minedge-healthcheck.sh
+│   └── minedge-factory-reset.sh
+├── adapters/
+│   └── minedge-fwd/
+│       ├── minedge-fwd.mjs
+│       ├── lib/compiler.mjs
+│       ├── lib/applier.mjs
+│       └── test/compiler.test.mjs
+└── .github/workflows/ci.yml
 ```
 
 ---
@@ -49,9 +71,30 @@ Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan 
 
 ---
 
+## Skema YANG, Unit A/B, CI/CD & Prototipe `minedge-fwd`
+
+| Komponen | File Utama | Ringkasan |
+| :--- | :--- | :--- |
+| **Modul YANG 1.1** | [minedge-system.yang](yang/minedge-system.yang) · [minedge-firewall.yang](yang/minedge-firewall.yang) · [minedge-ha.yang](yang/minedge-ha.yang) | Skema awal manajemen/RBAC, zona firewall & flowtable, serta VRRP/`conntrackd`/ECMP + contoh [baseline-config.json](yang/examples/baseline-config.json). |
+| **`systemd` & A/B** | [minedge-healthcheck.service](systemd/minedge-healthcheck.service) · [minedge-healthcheck.sh](scripts/minedge-healthcheck.sh) · [minedge-factory-reset.sh](scripts/minedge-factory-reset.sh) | Verifikasi *post-boot* + `systemd-bless-boot`, 4 file `.transfer` `systemd-sysupdate` (`tries=3`), dan *factory reset* aman NISTIR 8425A. |
+| **CI/CD & Kepatuhan** | [.github/workflows/ci.yml](.github/workflows/ci.yml) | Validasi sintaks JS/shell, `yanglint`, `nft -c`, unit test `minedge-fwd`, SBOM SPDX (`Syft`), dan *gate* CVE (`Trivy`). |
+| **Prototipe `minedge-fwd`** | [minedge-fwd.mjs](adapters/minedge-fwd/minedge-fwd.mjs) | Kompilator ketat JSON YANG → ruleset `nftables` + *applier* atomik (`nft -c -f` → `nft -f` + *snapshot rollback*). |
+
+### Menguji Prototipe `minedge-fwd`
+
+```bash
+# Jalankan unit test (node:test)
+npm test
+
+# Dry-run kompilasi baseline YANG ke ruleset nftables
+node adapters/minedge-fwd/minedge-fwd.mjs --input yang/examples/baseline-config.json --dry-run
+```
+
+---
+
 ## Menjalankan Pratinjau Dokumen
 
-Repositori ini menyertakan `preview.mjs` tanpa dependensi eksternal (`node:http`, `node:fs`, `node:path`) untuk membaca seluruh dokumen dan template konfigurasi di peramban:
+Repositori ini menyertakan `preview.mjs` tanpa dependensi eksternal (`node:http`, `node:fs`, `node:path`) untuk membaca seluruh dokumen dan file konfigurasi di peramban:
 
 ```bash
 node preview.mjs
@@ -64,7 +107,7 @@ Akses melalui `http://localhost:3000`:
 - `/?doc=yang` — Kontrak YANG, `sysrepo` & *Adapter*
 - `/?doc=testing` — Rencana Uji & Kepatuhan
 - `/raw?doc=<id>` — Unduh/lihat Markdown mentah
-- `/config?name=<file>` — Lihat template konfigurasi mentah dari `configs/`
+- `/config?name=<file>` — Lihat template konfigurasi, skema YANG, unit `systemd`, skrip, atau CI workflow
 - `/health` — Endpoint pemeriksaan status sederhana
 
 ---

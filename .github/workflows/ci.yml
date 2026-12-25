@@ -1,0 +1,89 @@
+name: MinEdge CI & Compliance Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-configs-and-adapters:
+    name: Validate Scripts, Preview, YANG & minedge-fwd
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check preview.mjs and adapter syntax
+        run: |
+          node --check preview.mjs
+          node --check adapters/minedge-fwd/minedge-fwd.mjs
+          node --check adapters/minedge-fwd/lib/compiler.mjs
+          node --check adapters/minedge-fwd/lib/applier.mjs
+
+      - name: Run minedge-fwd unit tests
+        run: node --test adapters/minedge-fwd/test/compiler.test.mjs
+
+      - name: Dry-run minedge-fwd compiler against baseline YANG JSON
+        run: node adapters/minedge-fwd/minedge-fwd.mjs --input yang/examples/baseline-config.json --dry-run > /tmp/minedge-generated.nft
+
+      - name: Check shell scripts syntax
+        run: |
+          bash -n scripts/minedge-healthcheck.sh
+          bash -n scripts/minedge-factory-reset.sh
+
+      - name: Install validators (nftables, libyang-tools, shellcheck)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nftables libyang-tools shellcheck
+
+      - name: Lint shell scripts
+        run: shellcheck scripts/minedge-healthcheck.sh scripts/minedge-factory-reset.sh
+
+      - name: Validate YANG 1.1 modules (yanglint)
+        run: |
+          yanglint --strict yang/minedge-system.yang yang/minedge-firewall.yang yang/minedge-ha.yang
+
+      - name: Check nftables baseline and compiled ruleset syntax
+        run: |
+          sudo nft -c -f configs/nftables-baseline.conf || nft -c -f configs/nftables-baseline.conf
+          sudo nft -c -f /tmp/minedge-generated.nft || nft -c -f /tmp/minedge-generated.nft
+
+  build-sbom-and-scan:
+    name: Build mkosi Image, SBOM (Syft) & CVE Scan (Trivy)
+    runs-on: ubuntu-latest
+    needs: validate-configs-and-adapters
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate repository SBOM (CycloneDX & SPDX)
+        uses: anchore/sbom-action@v0
+        with:
+          format: spdx-json
+          output-file: minedge-repo.spdx.json
+
+      - name: Vulnerability scan (Trivy — fail on CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+
+      - name: Build MinEdge OS image (mkosi — self-hosted Linux 7.3 kernel runner)
+        if: false # Aktifkan pada runner rilis dengan kernel Linux 7.3 LTS & HSM signing keys
+        run: |
+          mkosi --config=configs/mkosi.conf build
+          # Sign UKI & dm-verity root hash via offline KMS/HSM before publishing

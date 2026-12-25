@@ -1,0 +1,228 @@
+module minedge-firewall {
+  yang-version 1.1;
+  namespace "urn:minedge:yang:firewall";
+  prefix me-fw;
+
+  import ietf-inet-types {
+    prefix inet;
+  }
+
+  organization
+    "MinEdge Project";
+  contact
+    "https://github.com/minedge-os";
+  description
+    "Model zona firewall, flowtable software/hardware, proteksi brute-force,
+     NAT IPv4, dan kepatuhan IPv6 (RFC 7084 / RFC 6092) untuk adapter minedge-fwd.";
+
+  revision 2026-12-25 {
+    description
+      "Revisi awal Fase 1 untuk MinEdge OS.";
+  }
+
+  typedef zone-name {
+    type enumeration {
+      enum wan;
+      enum lan;
+      enum dmz;
+      enum guest;
+      enum iot;
+    }
+    description
+      "Zona keamanan standar MinEdge.";
+  }
+
+  typedef iface-name {
+    type string {
+      length "1..15";
+      pattern "[a-zA-Z0-9._-]+";
+    }
+    description
+      "Nama antarmuka jaringan Linux valid.";
+  }
+
+  typedef policy-action {
+    type enumeration {
+      enum accept;
+      enum drop;
+      enum reject;
+    }
+  }
+
+  container firewall {
+    description
+      "Konfigurasi zone-based firewall nftables yang dikelola minedge-fwd.";
+
+    leaf enabled {
+      type boolean;
+      default true;
+    }
+
+    leaf default-ipv6-inbound-policy {
+      type enumeration {
+        enum drop;
+        enum reject;
+      }
+      default drop;
+      description
+        "Kepatuhan RFC 7084 / RFC 6092: default-drop koneksi baru dari WAN.";
+    }
+
+    leaf log-rate-per-minute {
+      type uint16 {
+        range "0..600";
+      }
+      default 5;
+      description
+        "Batas log drop per menit agar partisi LOG_CRASH tidak penuh.";
+    }
+
+    container flowtable {
+      description
+        "Pengaturan flowtable fast-path untuk trafik established/related.";
+
+      leaf enabled {
+        type boolean;
+        default true;
+      }
+
+      leaf hardware-offload {
+        type boolean;
+        default false;
+        description
+          "Aktifkan flags offload HANYA bila NIC x86_64 dan driver mendukung HW offload.";
+      }
+    }
+
+    container ssh-bruteforce {
+      description
+        "Dynamic set nftables untuk pembatasan laju koneksi SSH baru.";
+
+      leaf enabled {
+        type boolean;
+        default true;
+      }
+
+      leaf rate-per-minute {
+        type uint16 {
+          range "1..120";
+        }
+        default 5;
+      }
+
+      leaf burst {
+        type uint16 {
+          range "1..60";
+        }
+        default 3;
+      }
+
+      leaf timeout-minutes {
+        type uint16 {
+          range "1..1440";
+        }
+        default 15;
+      }
+    }
+
+    container nat {
+      description
+        "Pengaturan NAT IPv4 (IPv6 menggunakan routing global/PD tanpa NAT66).";
+
+      leaf masquerade-ipv4 {
+        type boolean;
+        default true;
+      }
+
+      leaf mss-clamping {
+        type boolean;
+        default false;
+        description
+          "Opsional untuk uplink PPPoE atau tunnel dengan MTU lebih kecil.";
+      }
+    }
+
+    container management-access {
+      description
+        "Port layanan manajemen yang dibuka khusus pada zona LAN.";
+
+      leaf-list allowed-zones {
+        type zone-name;
+        default "lan";
+      }
+
+      leaf-list tcp-ports {
+        type inet:port-number;
+        description
+          "Port TCP manajemen yang diizinkan (default: 22, 443, 830, 9339).";
+      }
+    }
+
+    list zone {
+      key "name";
+      min-elements 1;
+      description
+        "Pemetaan zona firewall ke daftar antarmuka fisik/VLAN.";
+
+      leaf name {
+        type zone-name;
+      }
+
+      leaf-list interfaces {
+        type iface-name;
+        min-elements 1;
+      }
+    }
+
+    list zone-policy {
+      key "name";
+      description
+        "Kebijakan forwarding eksplisit antar-zona.";
+
+      leaf name {
+        type string {
+          length "1..48";
+          pattern "[a-zA-Z0-9_-]+";
+        }
+      }
+
+      leaf from-zone {
+        type zone-name;
+        mandatory true;
+      }
+
+      leaf to-zone {
+        type zone-name;
+        mandatory true;
+      }
+
+      leaf action {
+        type policy-action;
+        default accept;
+      }
+
+      leaf log {
+        type boolean;
+        default false;
+      }
+    }
+
+    container state {
+      config false;
+      description
+        "Statistik operasional firewall dan flowtable (SR_DS_OPERATIONAL).";
+
+      leaf dropped-packets {
+        type uint64;
+      }
+
+      leaf flowtable-entries {
+        type uint64;
+      }
+
+      leaf last-apply-status {
+        type string;
+      }
+    }
+  }
+}

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "node preview.mjs",
-    "start": "node preview.mjs"
+    "start": "node preview.mjs",
+    "test": "node --test adapters/minedge-fwd/test/compiler.test.mjs"
   }
 }

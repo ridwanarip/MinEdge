@@ -1,0 +1,16 @@
+# MinEdge OS — systemd-sysupdate Transfer: dm-verity Root Hash Signature
+# Pasang di: /etc/sysupdate.d/30-minedge-verity-sig.transfer
+
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=https://updates.minedge.example/v1/x86-64/
+MatchPattern=minedge-os_@v.root-x86-64-verity-sig.sig
+
+[Target]
+Type=partition
+Path=auto
+MatchPartitionType=root-x86-64-verity-sig
+ReadOnly=1

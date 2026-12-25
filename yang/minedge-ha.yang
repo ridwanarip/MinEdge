@@ -1,0 +1,169 @@
+module minedge-ha {
+  yang-version 1.1;
+  namespace "urn:minedge:yang:ha";
+  prefix me-ha;
+
+  import ietf-inet-types {
+    prefix inet;
+  }
+
+  organization
+    "MinEdge Project";
+  contact
+    "https://github.com/minedge-os";
+  description
+    "Model High Availability (VRRP keepalived, sinkronisasi conntrackd,
+     dan health-check Multi-WAN ECMP) untuk adapter minedge-ha.";
+
+  revision 2026-12-25 {
+    description
+      "Revisi awal Fase 1 untuk MinEdge OS.";
+  }
+
+  container ha {
+    description
+      "Pengaturan failover aktif/pasif dan ketahanan Multi-WAN.";
+
+    container vrrp {
+      description
+        "Grup VRRP (RFC 5798) yang dikelola keepalived.";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+
+      list instance {
+        key "name";
+        description
+          "Definisi satu grup VRRP per antarmuka.";
+
+        leaf name {
+          type string {
+            length "1..32";
+            pattern "[a-zA-Z0-9_-]+";
+          }
+        }
+
+        leaf vrid {
+          type uint8 {
+            range "1..255";
+          }
+          mandatory true;
+        }
+
+        leaf interface {
+          type string {
+            length "1..15";
+            pattern "[a-zA-Z0-9._-]+";
+          }
+          mandatory true;
+        }
+
+        leaf priority {
+          type uint8 {
+            range "1..254";
+          }
+          default 100;
+        }
+
+        leaf advert-interval-ms {
+          type uint16 {
+            range "100..5000";
+          }
+          default 1000;
+        }
+
+        leaf preempt {
+          type boolean;
+          default false;
+        }
+
+        leaf-list virtual-ipv4 {
+          type inet:ipv4-prefix;
+        }
+
+        leaf-list virtual-ipv6 {
+          type inet:ipv6-prefix;
+        }
+      }
+    }
+
+    container conntrack-sync {
+      description
+        "Sinkronisasi tabel koneksi stateful melalui conntrackd.";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+
+      leaf interface {
+        type string {
+          length "1..15";
+          pattern "[a-zA-Z0-9._-]+";
+        }
+      }
+
+      leaf peer-address {
+        type inet:ip-address-no-zone;
+      }
+
+      leaf mode {
+        type enumeration {
+          enum ftfw;
+          enum notrack;
+          enum alarm;
+        }
+        default ftfw;
+      }
+    }
+
+    container ecmp-healthcheck {
+      description
+        "Pemeriksaan konektivitas Multi-WAN untuk penyesuaian rute ECMP.";
+
+      leaf enabled {
+        type boolean;
+        default true;
+      }
+
+      leaf interval-sec {
+        type uint16 {
+          range "1..60";
+        }
+        default 5;
+      }
+
+      leaf fail-threshold {
+        type uint8 {
+          range "1..10";
+        }
+        default 3;
+      }
+
+      leaf-list target {
+        type inet:host;
+      }
+    }
+
+    container state {
+      config false;
+      description
+        "Status operasional HA (SR_DS_OPERATIONAL).";
+
+      leaf role {
+        type enumeration {
+          enum MASTER;
+          enum BACKUP;
+          enum FAULT;
+          enum DISABLED;
+        }
+      }
+
+      leaf synced-flows {
+        type uint64;
+      }
+    }
+  }
+}

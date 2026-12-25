@@ -1,0 +1,22 @@
+# MinEdge OS — systemd-sysupdate Transfer: Signed UKI (.efi) with Boot Counting
+# Pasang di: /etc/sysupdate.d/40-minedge-uki.transfer
+
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=https://updates.minedge.example/v1/x86-64/
+MatchPattern=minedge-os_@v.efi
+
+[Target]
+Type=regular-file
+Path=/EFI/Linux
+PathRelativeTo=boot
+MatchPattern=minedge-os_@v+@l-@d.efi \
+             minedge-os_@v+@l.efi \
+             minedge-os_@v.efi
+TriesLeft=3
+TriesDone=0
+InstancesMax=2
+CurrentSymlink=

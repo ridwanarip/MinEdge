@@ -1,0 +1,16 @@
+# MinEdge OS — systemd-sysupdate Transfer: dm-verity Hash Tree (Slot A/B)
+# Pasang di: /etc/sysupdate.d/20-minedge-verity.transfer
+
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=https://updates.minedge.example/v1/x86-64/
+MatchPattern=minedge-os_@v.root-x86-64-verity.verity.xz
+
+[Target]
+Type=partition
+Path=auto
+MatchPartitionType=root-x86-64-verity
+ReadOnly=1

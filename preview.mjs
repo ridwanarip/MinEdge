@@ -49,10 +49,19 @@ const DOCS = [
 ];
 
 const CONFIGS = [
-  { name: 'mkosi.conf', relPath: 'configs/mkosi.conf' },
-  { name: 'kernel-7.3-minedge.config', relPath: 'configs/kernel-7.3-minedge.config' },
-  { name: 'nftables-baseline.conf', relPath: 'configs/nftables-baseline.conf' },
-  { name: 'sysctl-router.conf', relPath: 'configs/sysctl-router.conf' },
+  { name: 'mkosi.conf', relPath: 'configs/mkosi.conf', group: 'config' },
+  { name: 'kernel-7.3-minedge.config', relPath: 'configs/kernel-7.3-minedge.config', group: 'config' },
+  { name: 'nftables-baseline.conf', relPath: 'configs/nftables-baseline.conf', group: 'config' },
+  { name: 'sysctl-router.conf', relPath: 'configs/sysctl-router.conf', group: 'config' },
+  { name: 'minedge-system.yang', relPath: 'yang/minedge-system.yang', group: 'extra' },
+  { name: 'minedge-firewall.yang', relPath: 'yang/minedge-firewall.yang', group: 'extra' },
+  { name: 'minedge-ha.yang', relPath: 'yang/minedge-ha.yang', group: 'extra' },
+  { name: 'baseline-config.json', relPath: 'yang/examples/baseline-config.json', group: 'extra' },
+  { name: 'minedge-healthcheck.service', relPath: 'systemd/minedge-healthcheck.service', group: 'extra' },
+  { name: 'minedge-healthcheck.sh', relPath: 'scripts/minedge-healthcheck.sh', group: 'extra' },
+  { name: 'minedge-factory-reset.sh', relPath: 'scripts/minedge-factory-reset.sh', group: 'extra' },
+  { name: 'ci.yml', relPath: '.github/workflows/ci.yml', group: 'extra' },
+  { name: 'minedge-fwd.mjs', relPath: 'adapters/minedge-fwd/minedge-fwd.mjs', group: 'extra' },
 ];
 
 const DOC_MAP = new Map(DOCS.map((d) => [d.id, d]));
@@ -396,10 +405,19 @@ function buildHtmlPage(doc, stats, activeDoc) {
     return `<a class="${activeCls.trim()}" href="${href}">${escapeHtml(entry.label)}</a>`;
   }).join('\n');
 
-  const configListItems = CONFIGS.map((cfg) => {
-    const href = `/config?name=${encodeURIComponent(cfg.name)}`;
-    return `<a class="side-nav-link side-nav-mono" href="${href}" target="_blank" rel="noopener noreferrer">${escapeHtml(cfg.name)}</a>`;
-  }).join('\n');
+  const configListItems = CONFIGS.filter((cfg) => cfg.group === 'config')
+    .map((cfg) => {
+      const href = `/config?name=${encodeURIComponent(cfg.name)}`;
+      return `<a class="side-nav-link side-nav-mono" href="${href}" target="_blank" rel="noopener noreferrer">${escapeHtml(cfg.name)}</a>`;
+    })
+    .join('\n');
+
+  const extraListItems = CONFIGS.filter((cfg) => cfg.group === 'extra')
+    .map((cfg) => {
+      const href = `/config?name=${encodeURIComponent(cfg.name)}`;
+      return `<a class="side-nav-link side-nav-mono" href="${href}" target="_blank" rel="noopener noreferrer">${escapeHtml(cfg.name)}</a>`;
+    })
+    .join('\n');
 
   let topNavLinks = '';
   if (activeDoc.id === 'architecture') {
@@ -1145,6 +1163,12 @@ function buildHtmlPage(doc, stats, activeDoc) {
         <p class="toc-heading">Template Konfigurasi</p>
         <nav class="side-nav" aria-label="Template konfigurasi Fase 1">
           ${configListItems}
+        </nav>
+      </div>
+      <div class="side-section side-section-configs">
+        <p class="toc-heading">YANG, A/B &amp; Adapter</p>
+        <nav class="side-nav" aria-label="Skema YANG, unit A/B, skrip, CI, dan adapter">
+          ${extraListItems}
         </nav>
       </div>
       <div class="file-info">

@@ -1,0 +1,255 @@
+module minedge-system {
+  yang-version 1.1;
+  namespace "urn:minedge:yang:system";
+  prefix me-sys;
+
+  import ietf-inet-types {
+    prefix inet;
+  }
+
+  organization
+    "MinEdge Project";
+  contact
+    "https://github.com/minedge-os";
+  description
+    "Model konfigurasi sistem inti, keamanan manajemen, pembaruan atomik A/B,
+     dan RBAC untuk MinEdge OS (target Linux 7.3 LTS).";
+
+  revision 2026-12-25 {
+    description
+      "Revisi awal Fase 1 untuk MinEdge OS.";
+  }
+
+  typedef role-type {
+    type enumeration {
+      enum super-admin {
+        description
+          "Baca/tulis penuh, kelola kunci Secure Boot/OTA, factory reset, dan pengguna.";
+      }
+      enum net-ops {
+        description
+          "Baca/tulis modul jaringan, routing, firewall, QoS, dan VPN.";
+      }
+      enum isp-ops {
+        description
+          "Baca/tulis khusus layanan akses PPPoE/RADIUS/Hotspot dan diagnostik.";
+      }
+      enum sec-auditor {
+        description
+          "Hanya baca konfigurasi, syslog, IPFIX, dan pcap tersanitasi.";
+      }
+      enum telemetry-ro {
+        description
+          "Akun mTLS khusus kolektor gNMI operational state.";
+      }
+    }
+    description
+      "Peran RBAC standar MinEdge sesuai kontrak AAA.";
+  }
+
+  typedef slot-id {
+    type enumeration {
+      enum A;
+      enum B;
+    }
+    description
+      "Identitas slot OS immutable A/B.";
+  }
+
+  container system {
+    description
+      "Pengaturan sistem dasar dan keamanan operasional MinEdge.";
+
+    leaf hostname {
+      type inet:domain-name {
+        length "1..63";
+      }
+      default "minedge";
+      description
+        "Nama host perangkat MinEdge.";
+    }
+
+    leaf timezone {
+      type string {
+        length "1..64";
+      }
+      default "UTC";
+      description
+        "Zona waktu IANA sistem.";
+    }
+
+    container management {
+      description
+        "Kontrol akses manajemen (secure-by-default).";
+
+      leaf wan-management-enabled {
+        type boolean;
+        default false;
+        description
+          "Harus false secara default untuk kepatuhan EU CRA & NISTIR 8425A.";
+      }
+
+      leaf session-timeout-seconds {
+        type uint32 {
+          range "60..86400";
+        }
+        default 900;
+        description
+          "Batas waktu idle sesi Web UI, CLI, dan API.";
+      }
+
+      leaf ssh-password-auth {
+        type boolean;
+        default false;
+        description
+          "Nonaktifkan login password SSH secara default (key-only).";
+      }
+
+      leaf require-mfa {
+        type boolean;
+        default true;
+        description
+          "Wajibkan MFA untuk peran super-admin dan net-ops pada Web UI/CLI.";
+      }
+
+      leaf ssh-port {
+        type inet:port-number;
+        default 22;
+      }
+
+      leaf https-port {
+        type inet:port-number;
+        default 443;
+      }
+
+      leaf netconf-port {
+        type inet:port-number;
+        default 830;
+      }
+
+      leaf gnmi-port {
+        type inet:port-number;
+        default 9339;
+      }
+    }
+
+    container watchdog {
+      description
+        "Integrasi hardware watchdog dengan systemd.";
+
+      leaf enabled {
+        type boolean;
+        default true;
+      }
+
+      leaf device {
+        type string {
+          pattern "/dev/watchdog[0-9]*";
+        }
+        default "/dev/watchdog";
+      }
+
+      leaf runtime-sec {
+        type uint16 {
+          range "5..300";
+        }
+        default 30;
+      }
+    }
+
+    container ota-update {
+      description
+        "Konfigurasi pembaruan atomik A/B berbasis systemd-sysupdate / RAUC.";
+
+      leaf channel {
+        type enumeration {
+          enum stable;
+          enum beta;
+        }
+        default stable;
+      }
+
+      leaf server-url {
+        type inet:uri;
+        description
+          "URL server pembaruan TLS 1.3 bertanda tangan.";
+      }
+
+      leaf boot-tries {
+        type uint8 {
+          range "1..5";
+        }
+        default 3;
+        description
+          "Jumlah percobaan boot sebelum auto-rollback ke slot sehat.";
+      }
+
+      leaf healthcheck-timeout-sec {
+        type uint16 {
+          range "30..600";
+        }
+        default 180;
+        description
+          "Batas waktu verifikasi minedge-healthcheck sebelum bless-boot.";
+      }
+    }
+
+    container rbac {
+      description
+        "Pemetaan akun pengguna ke peran RBAC MinEdge.";
+
+      list user {
+        key "username";
+        description
+          "Daftar akun pengguna lokal (tanpa password default universal).";
+
+        leaf username {
+          type string {
+            length "1..32";
+            pattern "[a-z_][a-z0-9_-]*";
+          }
+        }
+
+        leaf role {
+          type role-type;
+          mandatory true;
+        }
+
+        leaf enabled {
+          type boolean;
+          default true;
+        }
+      }
+    }
+
+    container state {
+      config false;
+      description
+        "Status operasional sistem (SR_DS_OPERATIONAL).";
+
+      leaf os-version {
+        type string;
+      }
+
+      leaf kernel-version {
+        type string;
+      }
+
+      leaf active-slot {
+        type slot-id;
+      }
+
+      leaf slot-blessed {
+        type boolean;
+      }
+
+      leaf verity-enabled {
+        type boolean;
+      }
+
+      leaf secure-boot-enabled {
+        type boolean;
+      }
+    }
+  }
+}
