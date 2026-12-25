@@ -29,26 +29,82 @@ jobs:
       - name: Checkout release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Stage single-source overlay into build/mkosi.extra
-        run: bash scripts/sync-mkosi-extra.sh --dest build/mkosi.extra --verify
+      - name: Stage single-source overlay and compile XDP/eBPF object
+        run: |
+          bash scripts/sync-mkosi-extra.sh --dest build/mkosi.extra --verify
+          make -C ebpf clean all
+          install -D -m 0644 ebpf/xdp_minedge_drop.bpf.o \
+            build/mkosi.extra/usr/lib/minedge/bpf/xdp_minedge_drop.bpf.o
 
-      - name: Build immutable OS image via mkosi
+      - name: Verify production signing keys and kernel package configuration
+        env:
+          MINEDGE_KERNEL_PKG: ${{ vars.MINEDGE_KERNEL_PKG }}
+          MINEDGE_SB_KEY: ${{ secrets.MINEDGE_SB_KEY_PATH }}
+          MINEDGE_SB_CERT: ${{ secrets.MINEDGE_SB_CERT_PATH }}
+          MINEDGE_VERITY_KEY: ${{ secrets.MINEDGE_VERITY_KEY_PATH }}
+          MINEDGE_VERITY_CERT: ${{ secrets.MINEDGE_VERITY_CERT_PATH }}
+        run: |
+          missing=0
+          for name in MINEDGE_KERNEL_PKG MINEDGE_SB_KEY MINEDGE_SB_CERT MINEDGE_VERITY_KEY MINEDGE_VERITY_CERT; do
+            if [ -z "${!name:-}" ]; then
+              echo "Error: ${name} belum dikonfigurasi pada runner/repository minedge-builder." >&2
+              missing=1
+            fi
+          done
+          if [ "${missing}" -ne 0 ]; then
+            exit 1
+          fi
+          for f in "${MINEDGE_SB_KEY}" "${MINEDGE_SB_CERT}" "${MINEDGE_VERITY_KEY}" "${MINEDGE_VERITY_CERT}"; do
+            if [ ! -r "${f}" ]; then
+              echo "Error: file kunci/sertifikat tidak dapat dibaca: ${f}" >&2
+              exit 1
+            fi
+          done
+
+      - name: Build signed immutable OS image via mkosi
         env:
           MINEDGE_IMAGE_PROFILE: ${{ inputs.profile || 'baseline' }}
+          MINEDGE_KERNEL_PKG: ${{ vars.MINEDGE_KERNEL_PKG }}
+          MINEDGE_EXTRA_PACKAGES: ${{ vars.MINEDGE_EXTRA_PACKAGES }}
+          MINEDGE_SB_KEY: ${{ secrets.MINEDGE_SB_KEY_PATH }}
+          MINEDGE_SB_CERT: ${{ secrets.MINEDGE_SB_CERT_PATH }}
+          MINEDGE_VERITY_KEY: ${{ secrets.MINEDGE_VERITY_KEY_PATH }}
+          MINEDGE_VERITY_CERT: ${{ secrets.MINEDGE_VERITY_CERT_PATH }}
         run: |
           MKOSI_CTX="build/mkosi-ctx"
           rm -rf "${MKOSI_CTX}"
           mkdir -p "${MKOSI_CTX}" build/out
           cp configs/mkosi.conf "${MKOSI_CTX}/mkosi.conf"
           sed -i '/^ExtraTrees=/d' "${MKOSI_CTX}/mkosi.conf"
+          sed -i 's|^Sign=.*|Sign=yes|' "${MKOSI_CTX}/mkosi.conf"
+          sed -i "s|^MINEDGE_IMAGE_PROFILE=.*|MINEDGE_IMAGE_PROFILE=${MINEDGE_IMAGE_PROFILE}|" "${MKOSI_CTX}/mkosi.conf"
+          {
+            echo "SecureBoot=yes"
+            echo "SecureBootKey=${MINEDGE_SB_KEY}"
+            echo "SecureBootCertificate=${MINEDGE_SB_CERT}"
+            echo "VerityKey=${MINEDGE_VERITY_KEY}"
+            echo "VerityCertificate=${MINEDGE_VERITY_CERT}"
+          } >> "${MKOSI_CTX}/mkosi.conf"
           cp -a build/mkosi.extra "${MKOSI_CTX}/mkosi.extra"
           cp -a mkosi.repart "${MKOSI_CTX}/mkosi.repart"
+
+          PKG_ARGS=("--package=${MINEDGE_KERNEL_PKG}")
+          if [ -n "${MINEDGE_EXTRA_PACKAGES:-}" ]; then
+            read -r -a EXTRA_PKGS <<< "${MINEDGE_EXTRA_PACKAGES}"
+            for pkg in "${EXTRA_PKGS[@]}"; do
+              PKG_ARGS+=("--package=${pkg}")
+            done
+          fi
+
           mkosi \
             --directory="${MKOSI_CTX}" \
             --output-directory="$(pwd)/build/out" \
+            "${PKG_ARGS[@]}" \
             build
-          # Catatan rilis produksi: tanda tangani UKI & dm-verity root hash via KMS/HSM
-          # sebelum dipublikasikan ke server pembaruan systemd-sysupdate.
+          (
+            cd build/out
+            sha256sum minedge-os* > SHA256SUMS
+          )
 
       - name: Generate image SBOM (SPDX)
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0

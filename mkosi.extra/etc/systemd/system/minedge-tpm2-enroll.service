@@ -1,0 +1,14 @@
+[Unit]
+Description=MinEdge First-Boot TPM2 Enrollment for STATE (LUKS2)
+Documentation=file:///usr/share/doc/minedge/02-spesifikasi-mkosi-partisi-ab.md
+ConditionPathExists=/dev/tpmrm0
+ConditionPathExists=/dev/disk/by-partlabel/STATE
+After=local-fs-pre.target systemd-udevd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/minedge/minedge-tpm2-enroll.sh --device /dev/disk/by-partlabel/STATE --pcrs 7 --apply
+
+[Install]
+WantedBy=multi-user.target

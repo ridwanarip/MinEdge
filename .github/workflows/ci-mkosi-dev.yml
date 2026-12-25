@@ -110,9 +110,6 @@ jobs:
           # Unsigned dev CI build: allocate Slot A verity-sig space without requiring offline KMS key.
           # Production release-mkosi.yml keeps Verity=signature intact.
           sed -i '/^Verity=/d; /^VerityMatchKey=/d' "${MKOSI_CTX}/mkosi.repart/30-verity-sig-a.conf"
-          # Headless ubuntu-latest has no /dev/tpmrm0; strip Encrypt=tpm2 on temp dev copy only.
-          # Production mkosi.repart/70-state.conf remains untouched (TPM2 enrollment belongs at first boot on target hardware).
-          sed -i '/^Encrypt=/d' "${MKOSI_CTX}/mkosi.repart/70-state.conf"
 
           # Optional dev-CI-only runtime diagnostic unit (NOT in production mkosi.extra/).
           # Enabled only when workflow_dispatch input diag_chrony=true; writes directly to /dev/ttyS0.

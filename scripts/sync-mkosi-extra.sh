@@ -105,6 +105,7 @@ done
 stage_file "scripts/minedge-healthcheck.sh" "usr/libexec/minedge/minedge-healthcheck.sh" "0755"
 stage_file "scripts/minedge-factory-reset.sh" "usr/libexec/minedge/minedge-factory-reset.sh" "0755"
 stage_file "scripts/minedge-install.sh" "usr/libexec/minedge/minedge-install.sh" "0755"
+stage_file "scripts/minedge-tpm2-enroll.sh" "usr/libexec/minedge/minedge-tpm2-enroll.sh" "0755"
 
 # 5. YANG schemas, adapters & transaction orchestrator
 stage_dir "yang" "usr/share/minedge/yang"
@@ -130,12 +131,15 @@ if [[ "${VERIFY}" -eq 1 && "${DRY_RUN}" -eq 0 ]]; then
     "etc/systemd/system/unbound.service.d/10-minedge.conf"
     "etc/systemd/system/minedge-healthcheck.service"
     "etc/systemd/system/minedge-orchestrator.service"
+    "etc/systemd/system/minedge-tpm2-enroll.service"
     "etc/sysupdate.d/10-minedge-root.transfer"
     "usr/lib/systemd/system-preset/10-minedge.preset"
     "usr/libexec/minedge/minedge-healthcheck.sh"
     "usr/libexec/minedge/minedge-factory-reset.sh"
     "usr/libexec/minedge/minedge-install.sh"
+    "usr/libexec/minedge/minedge-tpm2-enroll.sh"
     "usr/libexec/minedge/orchestrator/orchestrator.mjs"
+    "usr/libexec/minedge/orchestrator/lib/deploy.mjs"
     "usr/share/minedge/yang/minedge-firewall.yang"
     "usr/share/doc/minedge/02-spesifikasi-mkosi-partisi-ab.md"
   )
@@ -148,7 +152,8 @@ if [[ "${VERIFY}" -eq 1 && "${DRY_RUN}" -eq 0 ]]; then
   for sh_file in \
     "usr/libexec/minedge/minedge-healthcheck.sh" \
     "usr/libexec/minedge/minedge-factory-reset.sh" \
-    "usr/libexec/minedge/minedge-install.sh"; do
+    "usr/libexec/minedge/minedge-install.sh" \
+    "usr/libexec/minedge/minedge-tpm2-enroll.sh"; do
     if [[ ! -x "${DEST}/${sh_file}" ]]; then
       echo "Error verifikasi: skrip tidak executable: ${DEST}/${sh_file}" >&2
       exit 1

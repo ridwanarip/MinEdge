@@ -4,11 +4,14 @@
 
 import fs from 'node:fs/promises';
 import process from 'node:process';
+import { createDefaultAdapters, createInMemoryApplyHooks } from './lib/adapters.mjs';
+import { applyDeployment } from './lib/deploy.mjs';
 import { deepMerge, SysrepoOrchestrator } from './lib/transaction.mjs';
 
 function parseArgs(argv) {
   const opts = {
     inputs: [],
+    stageDir: null,
     confirmTimeoutSec: 0,
     role: null,
     json: false,
@@ -18,6 +21,8 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === '--input' && i + 1 < argv.length) {
       opts.inputs.push(argv[++i]);
+    } else if (arg === '--stage-dir' && i + 1 < argv.length) {
+      opts.stageDir = argv[++i];
     } else if (arg === '--confirm-timeout' && i + 1 < argv.length) {
       opts.confirmTimeoutSec = Number(argv[++i]);
     } else if (arg === '--role' && i + 1 < argv.length) {
@@ -39,7 +44,7 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help || opts.inputs.length === 0) {
     console.log(
-      'Penggunaan: node orchestrator/orchestrator.mjs --input <config.json> [--input <override.json>] [--role <rbac-role>] [--confirm-timeout <detik>] [--json] [--dry-run]'
+      'Penggunaan: node orchestrator/orchestrator.mjs --input <config.json> [--input <override.json>] [--stage-dir <root>] [--role <rbac-role>] [--confirm-timeout <detik>] [--json] [--dry-run]'
     );
     process.exit(opts.help ? 0 : 2);
   }
@@ -50,24 +55,43 @@ async function main() {
     merged = deepMerge(merged, payload);
   }
 
-  const orchestrator = new SysrepoOrchestrator();
+  const stateStore = new Map();
+  const orchestrator = opts.stageDir
+    ? new SysrepoOrchestrator({ adapters: createDefaultAdapters(createInMemoryApplyHooks(stateStore)) })
+    : new SysrepoOrchestrator();
   orchestrator.editCandidate(merged);
   const result = await orchestrator.commit({
-    dryRun: true,
+    dryRun: !opts.stageDir,
     role: opts.role,
     confirmTimeoutSec: opts.confirmTimeoutSec,
-    actor: 'cli-dry-run',
+    actor: opts.stageDir ? 'cli-stage' : 'cli-dry-run',
   });
 
+  let deployment = null;
+  if (opts.stageDir) {
+    deployment = await applyDeployment(Object.fromEntries(stateStore.entries()), {
+      rootDir: opts.stageDir,
+      dryRun: false,
+    });
+  }
+
   if (opts.json) {
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify(deployment ? { ...result, deployment } : result, null, 2)}\n`);
     return;
   }
 
-  console.log('[minedge-orchestrator] Validasi & rencana commit (dry-run) LULUS:');
+  console.log(
+    `[minedge-orchestrator] Validasi & rencana commit (${deployment ? 'stage' : 'dry-run'}) LULUS:`
+  );
   for (const adapter of result.adapters) {
     const filesSummary = adapter.files.map((f) => `${f.file} (${f.bytes}B)`).join(', ');
     console.log(`  [${adapter.priority}] ${adapter.id} -> ${filesSummary}`);
+  }
+  if (deployment) {
+    console.log(`  staged into ${opts.stageDir}: ${deployment.written} file(s)`);
+    for (const entry of deployment.entries) {
+      console.log(`    ${entry.target} (${entry.mode}, ${entry.bytes}B)`);
+    }
   }
   if (opts.confirmTimeoutSec > 0) {
     console.log(`  commit confirm timer: ${opts.confirmTimeoutSec}s`);

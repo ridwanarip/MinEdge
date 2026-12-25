@@ -42,6 +42,7 @@ jobs:
             adapters/minedge-obs/lib/compiler.mjs \
             orchestrator/orchestrator.mjs \
             orchestrator/lib/adapters.mjs \
+            orchestrator/lib/deploy.mjs \
             orchestrator/lib/transaction.mjs \
             ebpf/lib/compiler.mjs; do
             node --check "$f"
@@ -63,6 +64,7 @@ jobs:
           bash -n scripts/*.sh tests/lab/*.sh
           bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile smb --version 0.1.0 --dry-run > /dev/null
           bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile edge --version 0.1.0 --dry-run > /dev/null
+          bash scripts/minedge-tpm2-enroll.sh --device /dev/disk/by-partlabel/STATE --dry-run > /dev/null
           bash tests/lab/qemu-ab-smoke.sh --image build/out/minedge-os.raw --dry-run > /dev/null
           bash tests/lab/flent-rrul-runner.sh --host 192.0.2.10 --profile 1gbps --dry-run > /dev/null
           bash scripts/sync-mkosi-extra.sh --dest /tmp/minedge-mkosi-extra --verify > /dev/null
