@@ -84,18 +84,29 @@ jobs:
         run: |
           # Dev-only unsigned build on ubuntu-latest: NOT for production.
           # Production Linux 7.3 LTS + offline HSM/KMS signing stays in release-mkosi.yml.
-          cp configs/mkosi.conf build/mkosi.ci.conf
-          sed -i '/^ExtraTrees=/d' build/mkosi.ci.conf
-          sed -i 's|^Sign=.*|Sign=no|' build/mkosi.ci.conf
+          MKOSI_CTX="build/mkosi-ctx"
+          rm -rf "${MKOSI_CTX}"
+          mkdir -p "${MKOSI_CTX}" build/out
+          cp configs/mkosi.conf "${MKOSI_CTX}/mkosi.conf"
+          sed -i '/^ExtraTrees=/d' "${MKOSI_CTX}/mkosi.conf"
+          sed -i 's|^Sign=.*|Sign=no|' "${MKOSI_CTX}/mkosi.conf"
+          sed -i 's|^UnifiedKernelImages=.*|UnifiedKernelImages=auto|' "${MKOSI_CTX}/mkosi.conf"
+          cp -a build/mkosi.extra "${MKOSI_CTX}/mkosi.extra"
+          cp -a mkosi.repart "${MKOSI_CTX}/mkosi.repart"
 
+          OUT_ABS="$(pwd)/build/out"
           sudo mkosi \
-            --config=build/mkosi.ci.conf \
-            --extra-tree=build/mkosi.extra \
-            --repart-dir=mkosi.repart \
+            --directory="${MKOSI_CTX}" \
+            --output-directory="${OUT_ABS}" \
             --package=linux-image-amd64 \
             --image-version="0.0.0-ci.${GITHUB_RUN_NUMBER}" \
-            --output-dir=build/out \
-            --with-network=yes \
+            summary
+
+          sudo mkosi \
+            --directory="${MKOSI_CTX}" \
+            --output-directory="${OUT_ABS}" \
+            --package=linux-image-amd64 \
+            --image-version="0.0.0-ci.${GITHUB_RUN_NUMBER}" \
             build
 
           ls -lh build/out/
@@ -103,13 +114,20 @@ jobs:
       - name: Decompress dev image and inspect GPT/UKI layout
         if: inputs.mode == 'build-and-smoke'
         run: |
-          if [ -f build/out/minedge-os.raw.zst ]; then
-            zstd -d -f build/out/minedge-os.raw.zst -o build/out/minedge-os.raw
+          ZST_IMG="$(find build/out -maxdepth 1 -type f -name 'minedge-os*.raw.zst' | head -n 1 || true)"
+          if [ -n "${ZST_IMG}" ]; then
+            echo "Decompressing ${ZST_IMG} -> build/out/minedge-os.raw"
+            zstd -d -f "${ZST_IMG}" -o build/out/minedge-os.raw
           fi
-          if [ -f build/out/minedge-os.raw ]; then
+          RAW_IMG="$(find build/out -maxdepth 1 -type f -name 'minedge-os*.raw' | head -n 1 || true)"
+          if [ -n "${RAW_IMG}" ]; then
+            if [ "${RAW_IMG}" != "build/out/minedge-os.raw" ]; then
+              mv "${RAW_IMG}" build/out/minedge-os.raw
+            fi
             sgdisk -p build/out/minedge-os.raw | tee build/out/mkosi-partition-table.txt
           else
-            echo "Error: build/out/minedge-os.raw tidak ditemukan setelah mkosi build." >&2
+            echo "Error: file image minedge-os*.raw(.zst) tidak ditemukan di build/out/." >&2
+            ls -la build/out/ || true
             exit 1
           fi
 
@@ -143,7 +161,7 @@ jobs:
           path: |
             build/out/partition-table.txt
             build/out/mkosi-partition-table.txt
-            build/out/minedge-os.manifest
+            build/out/minedge-os*.manifest
             build/out/qemu-serial.log
           retention-days: 7
           if-no-files-found: ignore
@@ -153,6 +171,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: minedge-os-dev-ci
-          path: build/out/minedge-os.raw.zst
+          path: build/out/minedge-os*.raw.zst
           retention-days: 3
           if-no-files-found: warn
