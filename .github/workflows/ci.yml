@@ -41,22 +41,55 @@ jobs:
           bash -n scripts/minedge-healthcheck.sh
           bash -n scripts/minedge-factory-reset.sh
 
-      - name: Install validators (nftables, libyang-tools, shellcheck)
+      - name: Install validators (nftables, yanglint, shellcheck)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends nftables libyang-tools shellcheck
+          if apt-cache show libyang3-tools >/dev/null 2>&1; then
+            YANG_PKG=libyang3-tools
+          elif apt-cache show libyang2-tools >/dev/null 2>&1; then
+            YANG_PKG=libyang2-tools
+          else
+            YANG_PKG=yang-tools
+          fi
+          echo "Installing YANG validator package: ${YANG_PKG}"
+          sudo apt-get install -y --no-install-recommends nftables "${YANG_PKG}" shellcheck iproute2 curl ca-certificates
 
       - name: Lint shell scripts
         run: shellcheck scripts/minedge-healthcheck.sh scripts/minedge-factory-reset.sh
 
       - name: Validate YANG 1.1 modules (yanglint)
         run: |
-          yanglint --strict yang/minedge-system.yang yang/minedge-firewall.yang yang/minedge-ha.yang
+          YANG_SEARCH=""
+          EXISTING_INET="$(find /usr/share -name 'ietf-inet-types*.yang' 2>/dev/null | head -n 1 || true)"
+          if [ -n "${EXISTING_INET}" ]; then
+            YANG_SEARCH="$(dirname "${EXISTING_INET}")"
+          else
+            mkdir -p /tmp/yang-std
+            curl -fsSL \
+              "https://raw.githubusercontent.com/YangModels/yang/main/standard/ietf/RFC/ietf-inet-types%402013-07-15.yang" \
+              -o /tmp/yang-std/ietf-inet-types@2013-07-15.yang
+            YANG_SEARCH="/tmp/yang-std"
+          fi
+          yanglint --strict -p "${YANG_SEARCH}" \
+            yang/minedge-system.yang \
+            yang/minedge-firewall.yang \
+            yang/minedge-ha.yang
 
       - name: Check nftables baseline and compiled ruleset syntax
         run: |
-          sudo nft -c -f configs/nftables-baseline.conf || nft -c -f configs/nftables-baseline.conf
-          sudo nft -c -f /tmp/minedge-generated.nft || nft -c -f /tmp/minedge-generated.nft
+          DUMMY_IFS="wan0 lan0 dmz0 guest0 iot0"
+          cleanup() {
+            for iface in ${DUMMY_IFS}; do
+              sudo ip link del "${iface}" 2>/dev/null || true
+            done
+          }
+          trap cleanup EXIT
+          for iface in ${DUMMY_IFS}; do
+            sudo ip link add "${iface}" type dummy
+            sudo ip link set "${iface}" up
+          done
+          sudo nft -c -f configs/nftables-baseline.conf
+          sudo nft -c -f /tmp/minedge-generated.nft
 
   build-sbom-and-scan:
     name: Build mkosi Image, SBOM (Syft) & CVE Scan (Trivy)
@@ -67,14 +100,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Generate repository SBOM (CycloneDX & SPDX)
+      - name: Generate repository SBOM (SPDX)
         uses: anchore/sbom-action@v0
         with:
           format: spdx-json
           output-file: minedge-repo.spdx.json
 
       - name: Vulnerability scan (Trivy — fail on CRITICAL/HIGH)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
