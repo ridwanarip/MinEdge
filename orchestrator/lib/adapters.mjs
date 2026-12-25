@@ -1,0 +1,146 @@
+// MinEdge OS — Orchestrator Adapter Registry (Priority Order 10 -> 60)
+// Mengikat 6 kompilator adapter sesuai kontrak docs/03-kontrak-yang-sysrepo-adapter.md.
+
+import { compileNetworkdUnits } from '../../adapters/minedge-netd/lib/compiler.mjs';
+import { compileFirewallRuleset } from '../../adapters/minedge-fwd/lib/compiler.mjs';
+import { compileFrrConfig } from '../../adapters/minedge-frr/lib/compiler.mjs';
+import {
+  compileConntrackdConfig,
+  compileKeepalivedConfig,
+} from '../../adapters/minedge-ha/lib/compiler.mjs';
+import {
+  compileKeaDhcp4Config,
+  compileUnboundConfig,
+  compileWireguardConfigs,
+} from '../../adapters/minedge-svcd/lib/compiler.mjs';
+import {
+  compileChronyConfig,
+  compilePmacctConfig,
+  compileRsyslogForwardConfig,
+} from '../../adapters/minedge-obs/lib/compiler.mjs';
+
+function hasOwn(obj, key) {
+  return Boolean(obj && typeof obj === 'object' && Object.prototype.hasOwnProperty.call(obj, key));
+}
+
+export function extractNetdPayload(config) {
+  if (!config || typeof config !== 'object') return null;
+  if (Array.isArray(config.interfaces)) return { interfaces: config.interfaces };
+  if (Array.isArray(config.network?.interfaces)) return { interfaces: config.network.interfaces };
+  return null;
+}
+
+export function extractFrrPayload(config) {
+  if (!config || typeof config !== 'object') return null;
+  if (config.routing && typeof config.routing === 'object') return config.routing;
+  if (config.frr && typeof config.frr === 'object') return config.frr;
+  if (config.bgp || config.ospf || config.rpki || config.bfd) return config;
+  return null;
+}
+
+export function hasFirewallConfig(config) {
+  return hasOwn(config, 'minedge-firewall:firewall') || hasOwn(config, 'firewall');
+}
+
+export function hasHaConfig(config) {
+  return hasOwn(config, 'minedge-ha:ha') || hasOwn(config, 'ha');
+}
+
+export function hasServicesOrVpnConfig(config) {
+  return (
+    hasOwn(config, 'minedge-services:services') ||
+    hasOwn(config, 'services') ||
+    hasOwn(config, 'minedge-vpn:vpn') ||
+    hasOwn(config, 'vpn')
+  );
+}
+
+export function hasTelemetryConfig(config) {
+  return (
+    hasOwn(config, 'minedge-telemetry:telemetry') ||
+    hasOwn(config, 'telemetry') ||
+    hasOwn(config, 'ntpServers')
+  );
+}
+
+export function createInMemoryApplyHooks(stateStore = new Map()) {
+  return {
+    async apply(adapterId, artifacts) {
+      stateStore.set(adapterId, artifacts);
+      return { applied: true };
+    },
+    async abort(adapterId, previousArtifacts) {
+      if (previousArtifacts === undefined || previousArtifacts === null) {
+        stateStore.delete(adapterId);
+      } else {
+        stateStore.set(adapterId, previousArtifacts);
+      }
+      return { aborted: true };
+    },
+  };
+}
+
+export function createDefaultAdapters(hooks = createInMemoryApplyHooks()) {
+  const wrap = (id, priority, prepareFn) => ({
+    id,
+    priority,
+    prepare(config) {
+      return prepareFn(config);
+    },
+    apply(artifacts, context) {
+      return hooks.apply(id, artifacts, context);
+    },
+    abort(previousArtifacts, context) {
+      return hooks.abort(id, previousArtifacts, context);
+    },
+  });
+
+  return [
+    wrap('minedge-netd', 10, (config) => {
+      const payload = extractNetdPayload(config);
+      if (!payload) return null;
+      return compileNetworkdUnits(payload);
+    }),
+    wrap('minedge-fwd', 20, (config) => {
+      if (!hasFirewallConfig(config)) return null;
+      return { 'minedge.nft': compileFirewallRuleset(config) };
+    }),
+    wrap('minedge-frr', 30, (config) => {
+      const payload = extractFrrPayload(config);
+      if (!payload) return null;
+      return { 'frr.conf': compileFrrConfig(payload) };
+    }),
+    wrap('minedge-ha', 40, (config) => {
+      if (!hasHaConfig(config)) return null;
+      return {
+        'keepalived.conf': compileKeepalivedConfig(config),
+        'conntrackd.conf': compileConntrackdConfig(config),
+      };
+    }),
+    wrap('minedge-svcd', 50, (config) => {
+      if (!hasServicesOrVpnConfig(config)) return null;
+      const out = {};
+      if (hasOwn(config, 'minedge-services:services') || hasOwn(config, 'services')) {
+        out['unbound.conf'] = compileUnboundConfig(config);
+        out['kea-dhcp4.conf'] = compileKeaDhcp4Config(config);
+      }
+      if (hasOwn(config, 'minedge-vpn:vpn') || hasOwn(config, 'vpn')) {
+        Object.assign(out, compileWireguardConfigs(config));
+      }
+      return Object.keys(out).length > 0 ? out : null;
+    }),
+    wrap('minedge-obs', 60, (config) => {
+      if (!hasTelemetryConfig(config)) return null;
+      const tel = config['minedge-telemetry:telemetry'] ?? config.telemetry ?? config;
+      const chronyPayload = {
+        ntpServers: config.ntpServers ?? tel.ntpServers,
+        ptpInterface: config.ptpInterface ?? tel.ptpInterface,
+      };
+      return {
+        'chrony.conf': compileChronyConfig(chronyPayload),
+        'rsyslog-minedge.conf': compileRsyslogForwardConfig(config),
+        'pmacctd.conf': compilePmacctConfig(config),
+      };
+    }),
+  ];
+}

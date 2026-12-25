@@ -1,0 +1,35 @@
+# MinEdge OS — Least-Privilege AppArmor Profile for Adapters & Orchestrator
+# Target: Linux 7.3 LTS (AppArmor compressed policy + Landlock UDP)
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile minedge_adapters /usr/libexec/minedge/orchestrator/orchestrator.mjs {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+
+  capability net_admin,
+  capability bpf,
+
+  network netlink raw,
+  network inet stream,
+  network inet6 stream,
+  network unix stream,
+
+  # Read-only immutable OS & schemas
+  /usr/libexec/minedge/** r,
+  /usr/share/minedge/** r,
+  /etc/minedge/** r,
+  /etc/ssl/certs/** r,
+
+  # Scoped runtime & persistent state writes
+  /run/minedge/** rw,
+  /var/lib/minedge/** rw,
+  /var/lib/minedge/startup/** rwk,
+
+  # Deny execution of arbitrary shells or home access
+  deny /home/** rwx,
+  deny /root/** rwx,
+  deny /bin/sh x,
+  deny /usr/bin/bash x,
+}

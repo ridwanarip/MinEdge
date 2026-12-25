@@ -41,4 +41,16 @@ describe('minedge-netd compiler', () => {
       /CIDR tidak valid/
     );
   });
+
+  it('auto-binds VLAN child to parent .network without mutating input object', () => {
+    const vlanInput = { name: 'guest0', kind: 'vlan', parent: 'lan0', vlanId: 40 };
+    const units = compileNetworkdUnits({
+      interfaces: [
+        { name: 'lan0', kind: 'physical', addresses: ['192.168.10.1/24'] },
+        vlanInput,
+      ],
+    });
+    assert.match(units['30-lan0.network'], /^VLAN=guest0$/m);
+    assert.equal(Object.prototype.hasOwnProperty.call(vlanInput, '_vlanParent'), false);
+  });
 });

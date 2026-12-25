@@ -95,4 +95,48 @@ describe('minedge-svcd compiler', () => {
       },
     }), /public-key tidak valid/);
   });
+
+  it('rejects invalid Kea subnet CIDR and injected WireGuard endpoint/allowed-ips', () => {
+    assert.throws(() => compileKeaDhcp4Config({
+      services: {
+        dhcpv4: {
+          enabled: true,
+          subnet: [{ name: 'bad', interface: 'lan0', prefix: 'not-a-cidr', 'pool-start': '10.0.0.10', 'pool-end': '10.0.0.20' }],
+        },
+      },
+    }), /CIDR tidak valid/);
+
+    assert.throws(() => compileWireguardConfigs({
+      vpn: {
+        wireguard: {
+          interface: [{
+            name: 'wg0',
+            enabled: true,
+            peer: [{
+              name: 'bad-ep',
+              'public-key': SAMPLE_WG_PUBKEY,
+              endpoint: 'vpn.example\nPostUp=id',
+              'allowed-ips': ['10.0.0.0/24'],
+            }],
+          }],
+        },
+      },
+    }), /Host tidak valid/);
+
+    assert.throws(() => compileWireguardConfigs({
+      vpn: {
+        wireguard: {
+          interface: [{
+            name: 'wg0',
+            enabled: true,
+            peer: [{
+              name: 'bad-cidr',
+              'public-key': SAMPLE_WG_PUBKEY,
+              'allowed-ips': ['10.0.0.0/99'],
+            }],
+          }],
+        },
+      },
+    }), /CIDR tidak valid/);
+  });
 });

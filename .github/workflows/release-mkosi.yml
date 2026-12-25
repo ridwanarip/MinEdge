@@ -29,11 +29,14 @@ jobs:
       - name: Checkout release commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Stage single-source overlay into build/mkosi.extra
+        run: bash scripts/sync-mkosi-extra.sh --dest build/mkosi.extra --verify
+
       - name: Build immutable OS image via mkosi
         env:
           MINEDGE_IMAGE_PROFILE: ${{ inputs.profile || 'baseline' }}
         run: |
-          mkosi --config=configs/mkosi.conf build
+          mkosi --config=configs/mkosi.conf --extra-tree=build/mkosi.extra build
           # Catatan rilis produksi: tanda tangani UKI & dm-verity root hash via KMS/HSM
           # sebelum dipublikasikan ke server pembaruan systemd-sysupdate.
 

@@ -44,6 +44,19 @@ export function compileNetworkdUnits(payload) {
 
   const files = {};
   const seenNames = new Set();
+  const parentVlans = new Map();
+
+  // Pre-collect VLAN children so parent .network units always receive VLAN=<name>
+  for (const raw of payload.interfaces) {
+    if (raw?.kind === 'vlan' && raw.name && raw.parent) {
+      const parentName = assertIface(raw.parent, `interfaces[${raw.name}].parent`);
+      const childName = assertIface(raw.name, 'interfaces[].name');
+      if (!parentVlans.has(parentName)) {
+        parentVlans.set(parentName, new Set());
+      }
+      parentVlans.get(parentName).add(childName);
+    }
+  }
 
   for (const raw of payload.interfaces) {
     const name = assertIface(raw?.name, 'interfaces[].name');
@@ -63,7 +76,7 @@ export function compileNetworkdUnits(payload) {
       : [];
 
     if (kind === 'vlan') {
-      const parent = assertIface(raw.parent, `interfaces[${name}].parent`);
+      assertIface(raw.parent, `interfaces[${name}].parent`);
       const vlanId = raw.vlanId;
       if (!Number.isInteger(vlanId) || vlanId < 1 || vlanId > 4094) {
         throw new Error(`VLAN ID tidak valid pada '${name}' (1..4094): ${vlanId}`);
@@ -79,7 +92,6 @@ export function compileNetworkdUnits(payload) {
         `Id=${vlanId}`,
         '',
       ].join('\n');
-      raw._vlanParent = parent;
     }
 
     if (kind === 'bond') {
@@ -136,11 +148,14 @@ export function compileNetworkdUnits(payload) {
       netLines.push(`Gateway=${raw.gateway}`);
     }
 
+    const vlanSet = new Set(parentVlans.get(name) ?? []);
     if (Array.isArray(raw.vlans)) {
       for (const v of raw.vlans) {
-        assertIface(v, `interfaces[${name}].vlans`);
-        netLines.push(`VLAN=${v}`);
+        vlanSet.add(assertIface(v, `interfaces[${name}].vlans`));
       }
+    }
+    for (const v of vlanSet) {
+      netLines.push(`VLAN=${v}`);
     }
 
     if (raw.bondMaster) {

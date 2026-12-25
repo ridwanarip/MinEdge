@@ -13,5 +13,6 @@ MatchPattern=minedge-os_@v.root-x86-64.erofs.xz
 Type=partition
 Path=auto
 MatchPartitionType=root-x86-64
+MatchPattern=minedge-os_@v
 PartitionFlags=0
 ReadOnly=1

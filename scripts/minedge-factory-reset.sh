@@ -27,8 +27,8 @@ if [[ "${EUID}" -ne 0 ]]; then
   exit 1
 fi
 
-STATE_DEV="$(blkid -L "${STATE_LABEL}" 2>/dev/null || true)"
-LOG_DEV="$(blkid -L "${LOG_LABEL}" 2>/dev/null || true)"
+STATE_DEV="$(blkid -t PARTLABEL="${STATE_LABEL}" -o device 2>/dev/null || blkid -L "${STATE_LABEL}" 2>/dev/null || true)"
+LOG_DEV="$(blkid -t PARTLABEL="${LOG_LABEL}" -o device 2>/dev/null || blkid -L "${LOG_LABEL}" 2>/dev/null || true)"
 
 if [[ -z "${STATE_DEV}" ]]; then
   echo "Partisi berlabel ${STATE_LABEL} tidak ditemukan." >&2
@@ -36,7 +36,7 @@ if [[ -z "${STATE_DEV}" ]]; then
 fi
 
 echo "[minedge-reset] Menghentikan layanan yang menggunakan partisi STATE..."
-systemctl stop sysrepo-plugind.service netopeer2-server.service frr.service unbound.service 2>/dev/null || true
+systemctl stop sysrepo-plugind.service netopeer2-server.service frr.service unbound.service rsyslog.service chrony.service 2>/dev/null || true
 
 # 1. Lepas mount bila aktif
 umount /var/lib/minedge /etc/minedge 2>/dev/null || true

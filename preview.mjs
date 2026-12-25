@@ -86,6 +86,7 @@ const CONFIGS = [
   { name: 'minedge-frr.mjs', relPath: 'adapters/minedge-frr/minedge-frr.mjs', group: 'extra' },
   { name: 'minedge-svcd.mjs', relPath: 'adapters/minedge-svcd/minedge-svcd.mjs', group: 'extra' },
   { name: 'minedge-obs.mjs', relPath: 'adapters/minedge-obs/minedge-obs.mjs', group: 'extra' },
+  { name: 'orchestrator.mjs', relPath: 'orchestrator/orchestrator.mjs', group: 'extra' },
   { name: 'SECURITY.md', relPath: 'SECURITY.md', group: 'extra' },
   { name: 'CONTRIBUTING.md', relPath: 'CONTRIBUTING.md', group: 'extra' },
 ];

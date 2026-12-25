@@ -6,6 +6,7 @@ import net from 'node:net';
 
 const IFACE_RE = /^[a-zA-Z0-9._-]{1,15}$/;
 const NAME_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+const HOST_RE = /^[a-zA-Z0-9._:-]{1,253}$/;
 const WG_KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
 
 function assertIface(name, field) {
@@ -21,6 +22,34 @@ function assertIp(ip, expectedFamily, field) {
     throw new Error(`Alamat IP tidak valid pada ${field}: ${ip}`);
   }
   return ip;
+}
+
+function assertCidr(prefix, expectedFamily, field) {
+  if (typeof prefix !== 'string' || !prefix.includes('/')) {
+    throw new Error(`CIDR tidak valid pada ${field}: ${prefix}`);
+  }
+  const parts = prefix.split('/');
+  if (parts.length !== 2) {
+    throw new Error(`CIDR tidak valid pada ${field}: ${prefix}`);
+  }
+  const [ip, lenStr] = parts;
+  const family = net.isIP(ip);
+  if (family === 0 || (expectedFamily && family !== expectedFamily) || !/^\d+$/.test(lenStr)) {
+    throw new Error(`CIDR tidak valid pada ${field}: ${prefix}`);
+  }
+  const max = family === 4 ? 32 : 128;
+  const len = Number(lenStr);
+  if (len < 0 || len > max) {
+    throw new Error(`CIDR tidak valid pada ${field}: ${prefix}`);
+  }
+  return prefix;
+}
+
+function assertHost(host, field) {
+  if (typeof host !== 'string' || !HOST_RE.test(host)) {
+    throw new Error(`Host tidak valid pada ${field}: ${host}`);
+  }
+  return host;
 }
 
 function assertPort(port, field) {
@@ -104,9 +133,10 @@ export function compileKeaDhcp4Config(rootPayload) {
       optionData.push({ name: 'domain-name-servers', data: dnsList.join(', ') });
     }
 
+    const subnetPrefix = assertCidr(s.prefix, 4, `dhcpv4.subnet[${s.name}].prefix`);
     return {
       id: idx + 1,
-      subnet: s.prefix,
+      subnet: subnetPrefix,
       interface: iface,
       'valid-lifetime': s['lease-time-sec'] ?? 43200,
       pools: [{ pool: `${poolStart} - ${poolEnd}` }],
@@ -144,7 +174,7 @@ export function compileWireguardConfigs(rootPayload) {
       `MTU = ${mtu}`,
     ];
     for (const addr of wg.address ?? []) {
-      lines.push(`Address = ${addr}`);
+      lines.push(`Address = ${assertCidr(addr, null, `wireguard[${name}].address`)}`);
     }
     if (wg.vrf) {
       const vrf = assertIface(wg.vrf, `wireguard[${name}].vrf`);
@@ -156,12 +186,17 @@ export function compileWireguardConfigs(rootPayload) {
       if (!WG_KEY_RE.test(peer['public-key'] ?? '')) {
         throw new Error(`WireGuard public-key tidak valid pada peer '${peer?.name}'.`);
       }
+      const allowedIps = (peer['allowed-ips'] ?? []).map((p) =>
+        assertCidr(p, null, `wireguard.peer[${peer.name}].allowed-ips`)
+      );
       lines.push('', `[Peer] # ${peer.name}`);
       lines.push(`PublicKey = ${peer['public-key']}`);
-      lines.push(`AllowedIPs = ${(peer['allowed-ips'] ?? []).join(', ')}`);
+      lines.push(`AllowedIPs = ${allowedIps.join(', ')}`);
       if (peer.endpoint) {
+        const host = assertHost(peer.endpoint, `wireguard.peer[${peer.name}].endpoint`);
         const epPort = assertPort(peer['endpoint-port'] ?? 51820, `wireguard.peer[${peer.name}].endpoint-port`);
-        lines.push(`Endpoint = ${peer.endpoint}:${epPort}`);
+        const formattedHost = net.isIP(host) === 6 ? `[${host}]` : host;
+        lines.push(`Endpoint = ${formattedHost}:${epPort}`);
       }
       if (peer['persistent-keepalive'] !== undefined) {
         lines.push(`PersistentKeepalive = ${peer['persistent-keepalive']}`);

@@ -183,6 +183,7 @@ export function compileConntrackdConfig(rootPayload) {
 
   const isV6 = net.isIP(cfg.conntrackSync.peerAddress) === 6;
   const addrKey = isV6 ? 'IPv6_address' : 'IPv4_address';
+  const bindAddr = isV6 ? '::' : '0.0.0.0';
   const destKey = isV6 ? 'IPv6_Destination_Address' : 'IPv4_Destination_Address';
 
   return [
@@ -195,7 +196,7 @@ export function compileConntrackdConfig(rootPayload) {
     '    PurgeTimeout 60',
     '  }',
     '  UDP {',
-    `    ${addrKey} 0.0.0.0`,
+    `    ${addrKey} ${bindAddr}`,
     `    ${destKey} ${cfg.conntrackSync.peerAddress}`,
     '    Port 3780',
     `    Interface ${cfg.conntrackSync.iface}`,

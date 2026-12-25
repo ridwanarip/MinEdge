@@ -39,19 +39,23 @@ jobs:
             adapters/minedge-svcd/minedge-svcd.mjs \
             adapters/minedge-svcd/lib/compiler.mjs \
             adapters/minedge-obs/minedge-obs.mjs \
-            adapters/minedge-obs/lib/compiler.mjs; do
+            adapters/minedge-obs/lib/compiler.mjs \
+            orchestrator/orchestrator.mjs \
+            orchestrator/lib/adapters.mjs \
+            orchestrator/lib/transaction.mjs; do
             node --check "$f"
           done
 
-      - name: Run all 6 adapter unit test suites
+      - name: Run all 6 adapter and orchestrator unit test suites
         run: npm test
 
-      - name: Dry-run adapter compilers against baseline and full-stack YANG JSON
+      - name: Dry-run adapter compilers and orchestrator against baseline and full-stack YANG JSON
         run: |
           node adapters/minedge-fwd/minedge-fwd.mjs --input yang/examples/baseline-config.json --dry-run > /tmp/minedge-generated.nft
           node adapters/minedge-ha/minedge-ha.mjs --input yang/examples/baseline-config.json --dry-run > /dev/null
           node adapters/minedge-svcd/minedge-svcd.mjs --input yang/examples/full-stack-config.json --dry-run > /dev/null
           node adapters/minedge-obs/minedge-obs.mjs --input yang/examples/full-stack-config.json --dry-run > /dev/null
+          node orchestrator/orchestrator.mjs --input yang/examples/baseline-config.json --input yang/examples/full-stack-config.json --role super-admin --confirm-timeout 120 --dry-run > /dev/null
 
       - name: Check shell scripts syntax and dry-runs
         run: |
@@ -60,6 +64,8 @@ jobs:
           bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile edge --dry-run > /dev/null
           bash tests/lab/qemu-ab-smoke.sh --image build/out/minedge-os.raw --dry-run > /dev/null
           bash tests/lab/flent-rrul-runner.sh --host 192.0.2.10 --profile 1gbps --dry-run > /dev/null
+          bash scripts/sync-mkosi-extra.sh --dest /tmp/minedge-mkosi-extra --verify > /dev/null
+          rm -rf /tmp/minedge-mkosi-extra
 
       - name: Install validators (nftables, yanglint, shellcheck)
         run: |

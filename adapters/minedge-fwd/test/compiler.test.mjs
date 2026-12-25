@@ -64,6 +64,23 @@ describe('minedge-fwd compiler', () => {
     cfgBadPort['minedge-firewall:firewall']['management-access']['tcp-ports'] = [70000];
     assert.throws(() => compileFirewallRuleset(cfgBadPort), /management-access\.tcp-ports/);
   });
+
+  it('enforces SSH ban lookup, SQM bypass mark, system.management guard, and clean disable', () => {
+    const cfg = loadBaseline();
+    cfg['minedge-firewall:firewall']['management-access']['allowed-zones'] = ['lan', 'wan'];
+    cfg['minedge-system:system'].management['wan-management-enabled'] = false;
+
+    const ruleset = compileFirewallRuleset(cfg);
+    assert.match(ruleset, /ip saddr @ssh_bruteforce_v4 counter drop/);
+    assert.match(ruleset, /ip6 saddr @ssh_bruteforce_v6 counter drop/);
+    assert.match(ruleset, /meta mark != 0x100 flow add @ft/);
+    assert.doesNotMatch(ruleset, /iifname @zone_wan tcp dport \{ 22/);
+
+    const disabled = loadBaseline();
+    disabled['minedge-firewall:firewall'].enabled = false;
+    const disabledRules = compileFirewallRuleset(disabled);
+    assert.match(disabledRules, /delete table inet minedge/);
+  });
 });
 
 describe('minedge-fwd atomic applier', () => {

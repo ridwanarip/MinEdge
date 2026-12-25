@@ -14,10 +14,10 @@ Dokumen ini mencatat status nyata seluruh pekerjaan pada repositori **MinEdge**,
 
 | Fase | Lingkup Pekerjaan | Status Saat Ini | Artefak & Verifikasi | Sisa Pekerjaan (Target Berikutnya) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Fase 1 — OS, `mkosi` & Keamanan Dasar** | Spesifikasi A/B, Kconfig 7.3, `mkosi`, `sysctl`, unit `systemd`, installer, CI SBOM/Trivy | **Artefak Siap · CI Hijau** | `configs/mkosi.conf`, `configs/kernel-7.3-minedge.config`, `configs/sysctl-router.conf`, `systemd/*`, `scripts/minedge-healthcheck.sh`, `scripts/minedge-factory-reset.sh`, `scripts/minedge-install.sh`, `.github/workflows/ci.yml` | Kompilasi kernel & build *image* nyata pada runner Linux 7.3 LTS (`release-mkosi.yml`), integrasi HSM/KMS *signing*, & uji boot QEMU/OVMF penuh. |
+| **Fase 1 — OS, `mkosi` & Keamanan Dasar** | Spesifikasi A/B, Kconfig 7.3, `mkosi`, `mkosi.extra/`, `sysctl`, unit `systemd`, installer, CI SBOM/Trivy | **Artefak & Overlay Siap · CI Hijau** | `configs/mkosi.conf`, `mkosi.extra/*`, `scripts/sync-mkosi-extra.sh`, `configs/kernel-7.3-minedge.config`, `configs/sysctl-router.conf`, `systemd/*`, `scripts/minedge-healthcheck.sh`, `scripts/minedge-factory-reset.sh`, `scripts/minedge-install.sh`, `.github/workflows/ci.yml` | Kompilasi kernel & build *image* nyata pada runner Linux 7.3 LTS (`release-mkosi.yml`), integrasi HSM/KMS *signing*, & uji boot QEMU/OVMF penuh. |
 | **Fase 2 — *Data Plane*, Routing & HA** | Ruleset `nftables`, kompilator `fwd`/`netd`/`frr`/`ha`, skema XDP & HA | **Prototipe & Validasi Sintaks Selesai** | `configs/nftables-baseline.conf`, `adapters/minedge-fwd`, `adapters/minedge-netd`, `adapters/minedge-frr`, `adapters/minedge-ha`, `yang/minedge-firewall.yang`, `yang/minedge-xdp.yang`, `yang/minedge-ha.yang` | Program C XDP/eBPF (`signed BPF`), konfigurasi runtime `tc`/`sch_cake`/L4S AccECN, serta uji failover VRRP/`conntrackd` langsung di VM/hardware. |
 | **Fase 3 — Layanan *All-in-One*** | Skema YANG & kompilator layanan akses, DNS, DHCP, VPN | **Skema & Kompilator Selesai** | `yang/minedge-vpn.yang`, `yang/minedge-services.yang`, `yang/minedge-access.yang`, `adapters/minedge-svcd` (Unbound, Kea DHCPv4, WireGuard) | Layanan `accel-ppp` / FreeRADIUS / Jool NAT64 / StrongSwan runtime adapter penuh & integrasi isolasi *core* Suricata/`nDPI`. |
-| **Fase 4 — Orkestrasi, *Observability* & Validasi** | YANG/RBAC, telemetri, *harness* uji lab, kebijakan rilis | **Kontrak, Prototipe & Lab Harness Siap** | `yang/minedge-system.yang`, `yang/minedge-telemetry.yang`, `adapters/minedge-obs`, `tests/lab/*`, `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE` | Orkestrator transaksi `sysrepo` (`commit confirm`), Web UI/CLI + MFA/OIDC, serta eksekusi uji **RFC 2544/9004** (TRex + PTP) & **Flent RRUL**. |
+| **Fase 4 — Orkestrasi, *Observability* & Validasi** | YANG/RBAC, orkestrator `sysrepo`, telemetri, *harness* uji lab, kebijakan rilis | **Orkestrator, Prototipe & Lab Harness Siap** | `yang/minedge-system.yang`, `yang/minedge-telemetry.yang`, `orchestrator/*`, `adapters/minedge-obs`, `tests/lab/*`, `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE` | Integrasi daemon `sysrepo`/NETCONF/gNMI nyata, Web UI/CLI + MFA/OIDC, serta eksekusi uji **RFC 2544/9004** (TRex + PTP) & **Flent RRUL**. |
 
 ---
 
@@ -27,9 +27,11 @@ Dokumen ini mencatat status nyata seluruh pekerjaan pada repositori **MinEdge**,
 | :--- | :--- | :--- | :--- |
 | **Dokumentasi Arsitektur & Spesifikasi** | `docs/` (5 dokumen) + `README.md` | Pratinjau otomatis via `preview.mjs` | Selesai |
 | **Template Konfigurasi Fase 1** | `configs/` (4 file) | `nft -c -f` pada `nftables-baseline.conf` di CI | Menunggu build Linux 7.3 LTS |
+| **Overlay *Image* `mkosi.extra/`** | `mkosi.extra/` + `scripts/sync-mkosi-extra.sh` | Verifikasi staging & izin eksekusi `--verify` | Siap untuk `release-mkosi.yml` |
 | **Modul Skema YANG 1.1** | `yang/` (8 modul `.yang` + 2 JSON contoh) | Lulus `yanglint` & `yanglint -t config` di CI | Siap diimpor ke `sysrepo` |
-| **Prototipe *Adapter* Layanan** | `adapters/` (`netd`, `fwd`, `frr`, `ha`, `svcd`, `obs`) | **21/21 unit test** (`npm test`) + *dry-run* CLI + `nft -c -f` | Siap disambungkan ke daemon `sysrepo` |
-| **Unit `systemd` & Skrip A/B / Installer** | `systemd/` + `scripts/` (3 skrip) | Lulus `bash -n`, `shellcheck`, & `--dry-run` `minedge-install.sh` | Menunggu uji disk/VM nyata |
+| **Prototipe *Adapter* Layanan** | `adapters/` (`netd`, `fwd`, `frr`, `ha`, `svcd`, `obs`) | **25/25 unit test** (`npm test`) + *dry-run* CLI + `nft -c -f` | Siap disambungkan ke daemon `sysrepo` |
+| **Orkestrator Transaksi `sysrepo`** | `orchestrator/` (`orchestrator.mjs`, `lib/adapters.mjs`, `lib/transaction.mjs`) | **7 unit test** (`npm test`) + *dry-run* CLI | Siap diintegrasikan ke binding `sysrepo` nyata |
+| **Unit `systemd` & Skrip A/B / Installer** | `systemd/` + `scripts/` (4 skrip) | Lulus `bash -n`, `shellcheck`, & `--dry-run` `minedge-install.sh` | Menunggu uji disk/VM nyata |
 | **Uji Lab (`QEMU`, `TRex`, `Flent`)** | `tests/lab/` (3 artefak) | Lulus `bash -n`, `shellcheck`, JSON check, & `--dry-run` | Menunggu *hardware* lab & *image* `.raw` |
 | **CI/CD & Kepatuhan Publik** | `.github/workflows/`, `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE` | CI SHA-pinned hijau (SBOM SPDX + Trivy `v0.36.0`) | Aktif di `main` |
 
@@ -43,12 +45,13 @@ Dokumen ini mencatat status nyata seluruh pekerjaan pada repositori **MinEdge**,
 4. **Tahap 4 — Ekspansi Adapter, Installer GPT & Penguatan CI:** menambah `minedge-ha` & `minedge-netd`, 3 modul YANG tahap 2, skrip `minedge-install.sh` (GUID DPS resmi), serta memin seluruh action CI ke *commit SHA*.
 5. **Tahap 5 — Penuntasan 6 Adapter, 8 Modul YANG, Lab Harness & Dokumen Rilis:** menambah `minedge-frr`, `minedge-svcd`, `minedge-obs`, `minedge-xdp.yang`, `minedge-telemetry.yang`, `tests/lab/*`, `SECURITY.md`, `CONTRIBUTING.md`, dan `LICENSE` (Apache-2.0) dengan seluruh 21 unit test dan CI hijau.
 6. **Tahap 6 — Pelacakan Progres & Sinkronisasi Checklist:** menambahkan `docs/05-status-implementasi.md` serta menandai status tervalidasi pada `docs/04` dan `docs/arsitektur-all-in-one-router-linux-lts.md`.
+7. **Tahap 7 — Orkestrator Transaksi `sysrepo` (`orchestrator/`):** mengimplementasikan koordinasi commit berurutan (`10`→`60`), validasi pra-*apply*, *rollback* terbalik otomatis (`ABORT`), timeout ketat ≤ 10 detik per *adapter*, timer `commit confirm`, pemeriksaan RBAC 5 peran, CLI `--dry-run`, dan 7 unit test baru (`28/28` lulus).
+8. **Tahap 8 — Overlay *Image* `mkosi.extra/` & Script Anti-Drift:** menambahkan drop-in *watchdog*, *journald*, hardening SSH *key-only*, profil AppArmor *least-privilege*, unit `minedge-orchestrator.service`, preset `10-minedge.preset`, skrip staging `scripts/sync-mkosi-extra.sh --verify`, serta menghubungkannya ke `configs/mkosi.conf`, `release-mkosi.yml`, dan `ci.yml`.
+9. **Tahap 9 — Audit Referensi & Perbaikan Logika Bisnis:** memperbarui `mkosi.conf` (`ExtraTrees=mkosi.extra:/`, hapus `systemd-timesyncd` yang bentrok dengan `chrony`, pindahkan catatan `dm-verity` ke `mkosi.repart/`), menambah `ReadWritePaths=-/boot -/efi` di `minedge-healthcheck.service`, menambah `MatchPattern=minedge-os_@v` di unit `sysupdate.d/*`, memperbaiki `PARTLABEL` di `minedge-factory-reset.sh`, memasang `AppArmorProfile=minedge_adapters`, memperbaiki bug wildcard IPv6 `::` (`minedge-ha`), aturan ban SSH & pengecualian mark SQM `0x100` & guard `wan-management-enabled` & hapus tabel saat disabled (`minedge-fwd`), *auto-binding* VLAN tanpa mutasi input (`minedge-netd`), validasi CIDR/endpoint (`minedge-svcd`), serta penguatan RBAC `net-ops` & `rollback()` (`orchestrator`), disertai uji regresi (**32/32 lulus**).
 
 ---
 
 ## 4. Antrean Pekerjaan Berikutnya
 
-1. **Orkestrator Transaksi `sysrepo` (`orchestrator/`):** koordinasi commit berurutan (`10`→`60`), *rollback* lintas *adapter*, dan timer `commit confirm`.
-2. **Overlay *Image* `mkosi.extra/`:** memetakan seluruh `configs/`, `systemd/`, `scripts/`, dan profil AppArmor ke struktur paket root *image* `mkosi`.
-3. **Program XDP/eBPF (`ebpf/`):** implementasi C `xdp_minedge_drop.c` + *BPF map* untuk daftar blokir dan *rate-limit* SYN/UDP.
-4. **Build & Uji Nyata di Linux 7.3 LTS:** eksekusi `release-mkosi.yml`, verifikasi boot A/B di QEMU/KVM, dan *benchmarking* TRex RFC 2544/9004 + Flent RRUL.
+1. **Program XDP/eBPF (`ebpf/`):** implementasi C `xdp_minedge_drop.c` + *BPF map* untuk daftar blokir dan *rate-limit* SYN/UDP.
+2. **Build & Uji Nyata di Linux 7.3 LTS:** eksekusi `release-mkosi.yml`, verifikasi boot A/B di QEMU/KVM, dan *benchmarking* TRex RFC 2544/9004 + Flent RRUL.

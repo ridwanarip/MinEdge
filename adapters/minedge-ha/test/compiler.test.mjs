@@ -47,6 +47,17 @@ describe('minedge-ha compiler', () => {
     assert.match(out, /Interface ha0/);
   });
 
+  it('uses :: wildcard bind address when conntrack-sync peer is IPv6', () => {
+    const cfg = loadBaseline();
+    cfg['minedge-ha:ha']['conntrack-sync'].enabled = true;
+    cfg['minedge-ha:ha']['conntrack-sync']['peer-address'] = 'fd00::2';
+
+    const out = compileConntrackdConfig(cfg);
+    assert.match(out, /IPv6_address ::/);
+    assert.doesNotMatch(out, /IPv6_address 0\.0\.0\.0/);
+    assert.match(out, /IPv6_Destination_Address fd00::2/);
+  });
+
   it('rejects injected interface names, duplicate VRIDs, and invalid peer IP', () => {
     const badIf = loadBaseline();
     badIf['minedge-ha:ha'].vrrp.instance[0].interface = 'lan0\nreboot';

@@ -17,6 +17,8 @@ ProtectHome=yes
 PrivateTmp=yes
 NoNewPrivileges=yes
 ReadOnlyPaths=/etc /usr
+# Diperlukan agar systemd-bless-boot dapat memperbarui nama entry UKI di ESP
+ReadWritePaths=-/boot -/efi
 
 # Jika healthcheck gagal, sistem reboot agar systemd-boot menurunkan boot tries
 # dan melakukan auto-rollback ke slot A/B sehat sebelumnya.

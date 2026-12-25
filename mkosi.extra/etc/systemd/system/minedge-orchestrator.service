@@ -1,0 +1,33 @@
+[Unit]
+Description=MinEdge sysrepo Transaction Orchestrator (YANG 1.1 Priority 10->60)
+Documentation=file:///usr/share/doc/minedge/03-kontrak-yang-sysrepo-adapter.md
+After=network-online.target sysrepo-plugind.service systemd-networkd.service
+Wants=network-online.target
+
+[Service]
+# Template unit pra-integrasi binding daemon sysrepo:
+# ubah ke Type=simple + mode daemon setelah listener sysrepo aktif.
+Type=oneshot
+ExecStart=/usr/bin/node /usr/libexec/minedge/orchestrator/orchestrator.mjs --help
+RemainAfterExit=yes
+TimeoutStopSec=15s
+
+# Hardening & least privilege (docs/03 §4)
+User=root
+StateDirectory=minedge
+RuntimeDirectory=minedge
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadOnlyPaths=/etc/minedge /usr/share/minedge /usr/libexec/minedge
+ReadWritePaths=/var/lib/minedge /run/minedge
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_BPF
+AmbientCapabilities=CAP_NET_ADMIN CAP_BPF
+AppArmorProfile=minedge_adapters
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

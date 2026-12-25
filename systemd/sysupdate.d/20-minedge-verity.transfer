@@ -13,4 +13,5 @@ MatchPattern=minedge-os_@v.root-x86-64-verity.verity.xz
 Type=partition
 Path=auto
 MatchPartitionType=root-x86-64-verity
+MatchPattern=minedge-os_@v
 ReadOnly=1
