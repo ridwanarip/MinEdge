@@ -42,7 +42,8 @@ jobs:
             adapters/minedge-obs/lib/compiler.mjs \
             orchestrator/orchestrator.mjs \
             orchestrator/lib/adapters.mjs \
-            orchestrator/lib/transaction.mjs; do
+            orchestrator/lib/transaction.mjs \
+            ebpf/lib/compiler.mjs; do
             node --check "$f"
           done
 

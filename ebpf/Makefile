@@ -1,0 +1,21 @@
+# MinEdge OS — XDP/eBPF Build Makefile (Linux 7.3 LTS)
+# Membutuhkan: clang, llvm-strip, libbpf-dev, linux-headers-7.3 (x86_64)
+
+CLANG ?= clang
+LLVM_STRIP ?= llvm-strip
+ARCH ?= x86
+CFLAGS := -O2 -g -Wall -Wextra -Werror -target bpf -D__TARGET_ARCH_$(ARCH) -D__BPF__
+
+OBJ := xdp_minedge_drop.bpf.o
+
+.PHONY: all clean
+
+all: $(OBJ)
+
+$(OBJ): xdp_minedge_drop.c xdp_minedge_common.h
+	$(CLANG) $(CFLAGS) -c xdp_minedge_drop.c -o $(OBJ)
+	$(LLVM_STRIP) -g $(OBJ)
+	@echo "[minedge-ebpf] Built $(OBJ). Untuk produksi Linux 7.3 LTS, tanda tangani BPF object sebelum attach."
+
+clean:
+	rm -f $(OBJ)

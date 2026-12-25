@@ -108,6 +108,7 @@ stage_file "scripts/minedge-install.sh" "usr/libexec/minedge/minedge-install.sh"
 
 # 5. YANG schemas, adapters & transaction orchestrator
 stage_dir "yang" "usr/share/minedge/yang"
+stage_dir "ebpf" "usr/share/minedge/ebpf"
 stage_dir "adapters" "usr/libexec/minedge/adapters"
 stage_dir "orchestrator" "usr/libexec/minedge/orchestrator"
 
