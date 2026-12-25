@@ -1,0 +1,158 @@
+name: MinEdge Dev Image & QEMU Smoke Test (ubuntu-latest)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Test scope (full build + QEMU boot, or fast repart/partition validation)"
+        required: false
+        default: "build-and-smoke"
+        type: choice
+        options:
+          - build-and-smoke
+          - repart-check
+      upload_image:
+        description: "Upload compressed dev image artifact (uses Actions storage)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  dev-mkosi-and-qemu:
+    name: Dev mkosi Image Build & QEMU/OVMF Smoke Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install build, eBPF, repart & QEMU/OVMF tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            mkosi \
+            erofs-utils \
+            systemd-repart \
+            systemd-ukify \
+            gdisk \
+            dosfstools \
+            cryptsetup \
+            xfsprogs \
+            zstd \
+            clang \
+            llvm \
+            libbpf-dev \
+            linux-libc-dev \
+            qemu-system-x86 \
+            ovmf \
+            ca-certificates
+          mkosi --version
+          qemu-system-x86_64 --version | head -n 1
+
+      - name: Stage single-source overlay and compile XDP/eBPF object
+        run: |
+          bash scripts/sync-mkosi-extra.sh --dest build/mkosi.extra --verify
+          make -C ebpf clean all
+          install -D -m 0644 ebpf/xdp_minedge_drop.bpf.o \
+            build/mkosi.extra/usr/lib/minedge/bpf/xdp_minedge_drop.bpf.o
+
+      - name: Validate GPT A/B partition installer against loop image
+        run: |
+          mkdir -p build/out
+          SPARSE_IMG="build/out/minedge-partition-check.raw"
+          truncate -s 26G "${SPARSE_IMG}"
+          LOOP_DEV="$(sudo losetup --find --show "${SPARSE_IMG}")"
+          cleanup_loop() {
+            sudo losetup -d "${LOOP_DEV}" 2>/dev/null || true
+            rm -f "${SPARSE_IMG}"
+          }
+          trap cleanup_loop EXIT
+          sudo bash scripts/minedge-install.sh \
+            --disk "${LOOP_DEV}" \
+            --profile smb \
+            --version "0.0.0-ci.${GITHUB_RUN_NUMBER}" \
+            --apply
+          sudo sgdisk -p "${LOOP_DEV}" | tee build/out/partition-table.txt
+          grep -q "minedge-os_0.0.0-ci.${GITHUB_RUN_NUMBER}" build/out/partition-table.txt
+          grep -q "_empty" build/out/partition-table.txt
+
+      - name: Build dev/unsigned mkosi image (Debian trixie)
+        if: inputs.mode == 'build-and-smoke'
+        run: |
+          # Dev-only unsigned build on ubuntu-latest: NOT for production.
+          # Production Linux 7.3 LTS + offline HSM/KMS signing stays in release-mkosi.yml.
+          cp configs/mkosi.conf build/mkosi.ci.conf
+          sed -i '/^ExtraTrees=/d' build/mkosi.ci.conf
+          sed -i 's|^Sign=.*|Sign=no|' build/mkosi.ci.conf
+
+          sudo mkosi \
+            --config=build/mkosi.ci.conf \
+            --extra-tree=build/mkosi.extra \
+            --repart-dir=mkosi.repart \
+            --package=linux-image-amd64 \
+            --image-version="0.0.0-ci.${GITHUB_RUN_NUMBER}" \
+            --output-dir=build/out \
+            --with-network=yes \
+            build
+
+          ls -lh build/out/
+
+      - name: Decompress dev image and inspect GPT/UKI layout
+        if: inputs.mode == 'build-and-smoke'
+        run: |
+          if [ -f build/out/minedge-os.raw.zst ]; then
+            zstd -d -f build/out/minedge-os.raw.zst -o build/out/minedge-os.raw
+          fi
+          if [ -f build/out/minedge-os.raw ]; then
+            sgdisk -p build/out/minedge-os.raw | tee build/out/mkosi-partition-table.txt
+          else
+            echo "Error: build/out/minedge-os.raw tidak ditemukan setelah mkosi build." >&2
+            exit 1
+          fi
+
+      - name: Run bounded QEMU/OVMF serial boot smoke test
+        if: inputs.mode == 'build-and-smoke'
+        run: |
+          SERIAL_LOG="build/out/qemu-serial.log"
+          if [ -e /dev/kvm ]; then
+            echo "KVM acceleration available (/dev/kvm)"
+          else
+            echo "KVM unavailable; falling back to TCG emulation"
+          fi
+          timeout --signal=TERM 120 \
+            bash tests/lab/qemu-ab-smoke.sh \
+              --image build/out/minedge-os.raw \
+              --mem 2048 \
+              --cpus 2 \
+              --run > "${SERIAL_LOG}" 2>&1 || true
+          echo "=== QEMU serial tail ==="
+          tail -n 80 "${SERIAL_LOG}" || true
+          grep -Eq "UEFI|BdsDxe|systemd-boot|Linux version|minedge" "${SERIAL_LOG}" || {
+            echo "Peringatan: marker boot awal tidak ditemukan di log serial QEMU." >&2
+            exit 1
+          }
+
+      - name: Upload CI dev reports (partition table, manifest, QEMU serial log)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: minedge-dev-ci-report
+          path: |
+            build/out/partition-table.txt
+            build/out/mkosi-partition-table.txt
+            build/out/minedge-os.manifest
+            build/out/qemu-serial.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload compressed dev image (optional)
+        if: inputs.mode == 'build-and-smoke' && inputs.upload_image == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: minedge-os-dev-ci
+          path: build/out/minedge-os.raw.zst
+          retention-days: 3
+          if-no-files-found: warn

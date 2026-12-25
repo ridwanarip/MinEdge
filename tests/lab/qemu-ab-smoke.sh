@@ -4,6 +4,8 @@
 set -euo pipefail
 
 IMAGE=""
+DISK_VARS=""
+CPU_MODEL="host"
 OVMF_CODE="/usr/share/OVMF/OVMF_CODE_4M.secboot.fd"
 OVMF_VARS="/usr/share/OVMF/OVMF_VARS_4M.ms.fd"
 MEMORY_MB=4096
@@ -12,13 +14,15 @@ RUN=0
 
 usage() {
   cat <<'EOF'
-Penggunaan: qemu-ab-smoke.sh --image <minedge-os.raw> [--mem 4096] [--cpus 4] [--run]
+Penggunaan: qemu-ab-smoke.sh --image <minedge-os.raw> [--mem 4096] [--cpus 4] [--ovmf-code <fd>] [--ovmf-vars <fd>] [--run]
 
 Opsi:
-  --image <path>   Path image disk hasil build mkosi (UEFI GPT A/B)
-  --mem <MB>       Alokasi RAM VM (default: 4096)
-  --cpus <N>       Jumlah vCPU VM (default: 4)
-  --run            Jalankan VM QEMU (default: --dry-run)
+  --image <path>      Path image disk hasil build mkosi (UEFI GPT A/B)
+  --mem <MB>          Alokasi RAM VM (default: 4096)
+  --cpus <N>          Jumlah vCPU VM (default: 4)
+  --ovmf-code <path>  Path firmware OVMF_CODE (default: secboot 4M)
+  --ovmf-vars <path>  Path template OVMF_VARS (akan disalin ke file sementara saat --run)
+  --run               Jalankan VM QEMU (default: --dry-run)
 EOF
 }
 
@@ -34,6 +38,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --cpus)
       CPUS="${2:-4}"
+      shift 2
+      ;;
+    --ovmf-code)
+      OVMF_CODE="${2:-}"
+      shift 2
+      ;;
+    --ovmf-vars)
+      OVMF_VARS="${2:-}"
       shift 2
       ;;
     --run)
@@ -62,15 +74,40 @@ if [[ -z "${IMAGE}" ]]; then
   exit 2
 fi
 
+if [[ "${RUN}" -eq 1 && ! -e /dev/kvm ]]; then
+  CPU_MODEL="qemu64"
+fi
+
+if [[ "${RUN}" -eq 1 ]]; then
+  if [[ ! -f "${OVMF_CODE}" && -f /usr/share/OVMF/OVMF_CODE_4M.fd ]]; then
+    OVMF_CODE="/usr/share/OVMF/OVMF_CODE_4M.fd"
+  fi
+  if [[ ! -f "${OVMF_VARS}" && -f /usr/share/OVMF/OVMF_VARS_4M.fd ]]; then
+    OVMF_VARS="/usr/share/OVMF/OVMF_VARS_4M.fd"
+  fi
+  if [[ ! -f "${OVMF_CODE}" || ! -f "${OVMF_VARS}" ]]; then
+    echo "Error: firmware OVMF tidak ditemukan (${OVMF_CODE}, ${OVMF_VARS})." >&2
+    exit 1
+  fi
+  DISK_VARS="$(mktemp /tmp/minedge-ovmf-vars.XXXXXX.fd)"
+  cp "${OVMF_VARS}" "${DISK_VARS}"
+  cleanup_ovmf_vars() {
+    rm -f "${DISK_VARS}"
+  }
+  trap cleanup_ovmf_vars EXIT
+else
+  DISK_VARS="${OVMF_VARS}"
+fi
+
 QEMU_ARGS=(
   -machine "q35,smm=on,accel=kvm:tcg"
-  -cpu host
+  -cpu "${CPU_MODEL}"
   -smp "${CPUS}"
   -m "${MEMORY_MB}"
   -nographic
   -serial mon:stdio
   -drive "if=pflash,format=raw,readonly=on,file=${OVMF_CODE}"
-  -drive "if=pflash,format=raw,file=${OVMF_VARS}"
+  -drive "if=pflash,format=raw,file=${DISK_VARS}"
   -drive "file=${IMAGE},format=raw,if=virtio"
   -device "virtio-net-pci,netdev=wan0"
   -netdev "user,id=wan0"
@@ -94,4 +131,4 @@ if ! command -v qemu-system-x86_64 >/dev/null 2>&1; then
   exit 1
 fi
 
-exec qemu-system-x86_64 "${QEMU_ARGS[@]}"
+qemu-system-x86_64 "${QEMU_ARGS[@]}"

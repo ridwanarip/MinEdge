@@ -3,7 +3,9 @@
 **Versi:** 1.0  
 **Diperbarui:** 25 Desember 2026  
 **Target Kernel:** Linux 7.3 LTS (x86_64, UEFI Secure Boot, `dm-verity`)  
-**Terkait:** `docs/02-spesifikasi-mkosi-partisi-ab.md`, `docs/04-rencana-uji-dan-kepatuhan.md`, `.github/workflows/release-mkosi.yml`
+**Terkait:** `docs/02-spesifikasi-mkosi-partisi-ab.md`, `docs/04-rencana-uji-dan-kepatuhan.md`, `.github/workflows/ci-mkosi-dev.yml`, `.github/workflows/release-mkosi.yml`
+
+> **Uji awal tanpa *self-hosted runner*:** Untuk validasi partisi GPT loop-device, build *image* `mkosi` *unsigned* (kernel distro Debian trixie), dan uji boot serial QEMU/OVMF di `ubuntu-latest`, jalankan workflow manual **`.github/workflows/ci-mkosi-dev.yml`** (`workflow_dispatch`, mode `repart-check` atau `build-and-smoke`). Build produksi Linux 7.3 LTS + *signing* offline tetap memakai `release-mkosi.yml`.
 
 ---
 
