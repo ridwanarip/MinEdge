@@ -4,7 +4,8 @@
 CLANG ?= clang
 LLVM_STRIP ?= llvm-strip
 ARCH ?= x86
-CFLAGS := -O2 -g -Wall -Wextra -Werror -target bpf -D__TARGET_ARCH_$(ARCH) -D__BPF__
+MULTIARCH_INC := $(shell test -d /usr/include/x86_64-linux-gnu && echo -I/usr/include/x86_64-linux-gnu)
+CFLAGS := -O2 -g -Wall -Wextra -Werror -target bpf -D__TARGET_ARCH_$(ARCH) -D__BPF__ $(MULTIARCH_INC)
 
 OBJ := xdp_minedge_drop.bpf.o
 

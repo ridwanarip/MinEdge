@@ -10,6 +10,7 @@
 #include <linux/ipv6.h>
 #include <linux/tcp.h>
 #include <linux/udp.h>
+#include <stddef.h>
 #include <bpf/bpf_endian.h>
 #include <bpf/bpf_helpers.h>
 
@@ -144,7 +145,7 @@ int minedge_xdp_drop(struct xdp_md *ctx) {
     if (iph->ihl < 5)
       return XDP_DROP;
 
-    struct minedge_lpm_v4_key lpm4 = { .prefixlen = 32 };
+    struct minedge_lpm_v4_key lpm4 = { .prefixlen = 32, .data = {0} };
     __builtin_memcpy(lpm4.data, &iph->saddr, 4);
     if (bpf_map_lookup_elem(&blocklist_v4, &lpm4)) {
       if (stats) {
@@ -164,7 +165,7 @@ int minedge_xdp_drop(struct xdp_md *ctx) {
     if ((void *)(ip6h + 1) > data_end)
       return XDP_PASS;
 
-    struct minedge_lpm_v6_key lpm6 = { .prefixlen = 128 };
+    struct minedge_lpm_v6_key lpm6 = { .prefixlen = 128, .data = {0} };
     __builtin_memcpy(lpm6.data, &ip6h->saddr, 16);
     if (bpf_map_lookup_elem(&blocklist_v6, &lpm6)) {
       if (stats) {
