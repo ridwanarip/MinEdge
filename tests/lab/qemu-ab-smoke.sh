@@ -63,7 +63,7 @@ if [[ -z "${IMAGE}" ]]; then
 fi
 
 QEMU_ARGS=(
-  -machine q35,smm=on,accel=kvm:tcg
+  -machine "q35,smm=on,accel=kvm:tcg"
   -cpu host
   -smp "${CPUS}"
   -m "${MEMORY_MB}"
@@ -72,10 +72,10 @@ QEMU_ARGS=(
   -drive "if=pflash,format=raw,readonly=on,file=${OVMF_CODE}"
   -drive "if=pflash,format=raw,file=${OVMF_VARS}"
   -drive "file=${IMAGE},format=raw,if=virtio"
-  -device virtio-net-pci,netdev=wan0
-  -netdev user,id=wan0
-  -device virtio-net-pci,netdev=lan0
-  -netdev user,id=lan0
+  -device "virtio-net-pci,netdev=wan0"
+  -netdev "user,id=wan0"
+  -device "virtio-net-pci,netdev=lan0"
+  -netdev "user,id=lan0"
   -watchdog-action reset
 )
 
