@@ -74,7 +74,7 @@ if [[ -z "${IMAGE}" ]]; then
   exit 2
 fi
 
-if [[ "${RUN}" -eq 1 && ! -e /dev/kvm ]]; then
+if [[ "${RUN}" -eq 1 && ( ! -r /dev/kvm || ! -w /dev/kvm ) ]]; then
   CPU_MODEL="qemu64"
 fi
 

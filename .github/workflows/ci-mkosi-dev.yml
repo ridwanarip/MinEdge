@@ -146,10 +146,10 @@ jobs:
         if: inputs.mode == 'build-and-smoke'
         run: |
           SERIAL_LOG="build/out/qemu-serial.log"
-          if [ -e /dev/kvm ]; then
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
             echo "KVM acceleration available (/dev/kvm)"
           else
-            echo "KVM unavailable; falling back to TCG emulation"
+            echo "KVM unavailable or not accessible; falling back to TCG emulation"
           fi
           OVMF_ARGS=()
           if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ] && [ -f /usr/share/OVMF/OVMF_VARS_4M.fd ]; then
