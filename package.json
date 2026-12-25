@@ -1,0 +1,9 @@
+{
+  "name": "minedge-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node preview.mjs",
+    "start": "node preview.mjs"
+  }
+}
