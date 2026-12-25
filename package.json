@@ -7,6 +7,6 @@
     "start": "node preview.mjs",
     "build": "node --check preview.mjs",
     "lint": "node --check preview.mjs",
-    "test": "node --test adapters/minedge-fwd/test/compiler.test.mjs adapters/minedge-ha/test/compiler.test.mjs adapters/minedge-netd/test/compiler.test.mjs adapters/minedge-frr/test/compiler.test.mjs adapters/minedge-svcd/test/compiler.test.mjs adapters/minedge-obs/test/compiler.test.mjs orchestrator/test/orchestrator.test.mjs orchestrator/test/deploy.test.mjs ebpf/test/xdp.test.mjs"
+    "test": "node --test adapters/minedge-fwd/test/compiler.test.mjs adapters/minedge-ha/test/compiler.test.mjs adapters/minedge-netd/test/compiler.test.mjs adapters/minedge-frr/test/compiler.test.mjs adapters/minedge-svcd/test/compiler.test.mjs adapters/minedge-obs/test/compiler.test.mjs orchestrator/test/orchestrator.test.mjs orchestrator/test/deploy.test.mjs orchestrator/test/sysrepo-bridge.test.mjs ebpf/test/xdp.test.mjs"
   }
 }

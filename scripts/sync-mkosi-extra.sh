@@ -140,6 +140,7 @@ if [[ "${VERIFY}" -eq 1 && "${DRY_RUN}" -eq 0 ]]; then
     "usr/libexec/minedge/minedge-tpm2-enroll.sh"
     "usr/libexec/minedge/orchestrator/orchestrator.mjs"
     "usr/libexec/minedge/orchestrator/lib/deploy.mjs"
+    "usr/libexec/minedge/orchestrator/lib/sysrepo-bridge.mjs"
     "usr/share/minedge/yang/minedge-firewall.yang"
     "usr/share/doc/minedge/02-spesifikasi-mkosi-partisi-ab.md"
   )

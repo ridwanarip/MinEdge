@@ -6,12 +6,21 @@ import fs from 'node:fs/promises';
 import process from 'node:process';
 import { createDefaultAdapters, createInMemoryApplyHooks } from './lib/adapters.mjs';
 import { applyDeployment } from './lib/deploy.mjs';
+import {
+  createDeployApplyHooks,
+  createSysrepoClient,
+  syncFromSysrepo,
+} from './lib/sysrepo-bridge.mjs';
 import { deepMerge, SysrepoOrchestrator } from './lib/transaction.mjs';
 
 function parseArgs(argv) {
   const opts = {
     inputs: [],
     stageDir: null,
+    applyRoot: null,
+    sysrepoSync: false,
+    sysrepoDatastore: 'running',
+    reload: false,
     confirmTimeoutSec: 0,
     role: null,
     json: false,
@@ -23,6 +32,14 @@ function parseArgs(argv) {
       opts.inputs.push(argv[++i]);
     } else if (arg === '--stage-dir' && i + 1 < argv.length) {
       opts.stageDir = argv[++i];
+    } else if (arg === '--apply-root' && i + 1 < argv.length) {
+      opts.applyRoot = argv[++i];
+    } else if (arg === '--sysrepo-sync') {
+      opts.sysrepoSync = true;
+    } else if (arg === '--sysrepo-datastore' && i + 1 < argv.length) {
+      opts.sysrepoDatastore = argv[++i];
+    } else if (arg === '--reload') {
+      opts.reload = true;
     } else if (arg === '--confirm-timeout' && i + 1 < argv.length) {
       opts.confirmTimeoutSec = Number(argv[++i]);
     } else if (arg === '--role' && i + 1 < argv.length) {
@@ -42,30 +59,69 @@ function parseArgs(argv) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  if (opts.help || opts.inputs.length === 0) {
+  if (opts.help || (!opts.sysrepoSync && opts.inputs.length === 0)) {
     console.log(
-      'Penggunaan: node orchestrator/orchestrator.mjs --input <config.json> [--input <override.json>] [--stage-dir <root>] [--role <rbac-role>] [--confirm-timeout <detik>] [--json] [--dry-run]'
+      'Penggunaan: node orchestrator/orchestrator.mjs (--input <config.json> [--input <override.json>] | --sysrepo-sync [--sysrepo-datastore running|candidate|startup]) [--stage-dir <root> | --apply-root <root> [--reload]] [--role <rbac-role>] [--confirm-timeout <detik>] [--json] [--dry-run]'
     );
     process.exit(opts.help ? 0 : 2);
   }
-
-  let merged = {};
-  for (const file of opts.inputs) {
-    const payload = JSON.parse(await fs.readFile(file, 'utf8'));
-    merged = deepMerge(merged, payload);
+  if (opts.stageDir && opts.applyRoot) {
+    throw new Error('Gunakan salah satu: --stage-dir atau --apply-root.');
+  }
+  if (opts.reload && !opts.applyRoot) {
+    throw new Error('--reload hanya boleh digunakan bersama --apply-root.');
   }
 
   const stateStore = new Map();
-  const orchestrator = opts.stageDir
-    ? new SysrepoOrchestrator({ adapters: createDefaultAdapters(createInMemoryApplyHooks(stateStore)) })
-    : new SysrepoOrchestrator();
-  orchestrator.editCandidate(merged);
-  const result = await orchestrator.commit({
-    dryRun: !opts.stageDir,
-    role: opts.role,
-    confirmTimeoutSec: opts.confirmTimeoutSec,
-    actor: opts.stageDir ? 'cli-stage' : 'cli-dry-run',
-  });
+  let orchestrator;
+  if (opts.applyRoot) {
+    const deployHooks = createDeployApplyHooks({
+      rootDir: opts.applyRoot,
+      dryRun: false,
+      reload: opts.reload,
+      stateStore,
+    });
+    orchestrator = new SysrepoOrchestrator({ adapters: createDefaultAdapters(deployHooks) });
+  } else if (opts.stageDir) {
+    orchestrator = new SysrepoOrchestrator({
+      adapters: createDefaultAdapters(createInMemoryApplyHooks(stateStore)),
+    });
+  } else {
+    orchestrator = new SysrepoOrchestrator();
+  }
+
+  let result;
+  if (opts.sysrepoSync) {
+    const client = createSysrepoClient();
+    const available = await client.isAvailable();
+    if (!available) {
+      throw new Error(
+        'Daemon/CLI sysrepocfg tidak tersedia di host ini. Pasang sysrepo & netopeer2-server terlebih dahulu.'
+      );
+    }
+    result = await syncFromSysrepo({
+      client,
+      orchestrator,
+      datastore: opts.sysrepoDatastore,
+      role: opts.role,
+      confirmTimeoutSec: opts.confirmTimeoutSec,
+      actor: opts.applyRoot ? 'sysrepo-apply' : opts.stageDir ? 'sysrepo-stage' : 'sysrepo-dry-run',
+      dryRun: !opts.stageDir && !opts.applyRoot,
+    });
+  } else {
+    let merged = {};
+    for (const file of opts.inputs) {
+      const payload = JSON.parse(await fs.readFile(file, 'utf8'));
+      merged = deepMerge(merged, payload);
+    }
+    orchestrator.editCandidate(merged);
+    result = await orchestrator.commit({
+      dryRun: !opts.stageDir && !opts.applyRoot,
+      role: opts.role,
+      confirmTimeoutSec: opts.confirmTimeoutSec,
+      actor: opts.applyRoot ? 'cli-apply' : opts.stageDir ? 'cli-stage' : 'cli-dry-run',
+    });
+  }
 
   let deployment = null;
   if (opts.stageDir) {
@@ -80,8 +136,13 @@ async function main() {
     return;
   }
 
+  const modeLabel = opts.applyRoot
+    ? `apply${opts.reload ? '+reload' : ''}`
+    : deployment
+      ? 'stage'
+      : 'dry-run';
   console.log(
-    `[minedge-orchestrator] Validasi & rencana commit (${deployment ? 'stage' : 'dry-run'}) LULUS:`
+    `[minedge-orchestrator] Validasi & rencana commit (${modeLabel}) LULUS:`
   );
   for (const adapter of result.adapters) {
     const filesSummary = adapter.files.map((f) => `${f.file} (${f.bytes}B)`).join(', ');
@@ -92,6 +153,8 @@ async function main() {
     for (const entry of deployment.entries) {
       console.log(`    ${entry.target} (${entry.mode}, ${entry.bytes}B)`);
     }
+  } else if (opts.applyRoot) {
+    console.log(`  applied into ${opts.applyRoot}${opts.reload ? ' (services reloaded)' : ''}`);
   }
   if (opts.confirmTimeoutSec > 0) {
     console.log(`  commit confirm timer: ${opts.confirmTimeoutSec}s`);
