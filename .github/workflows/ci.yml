@@ -70,10 +70,15 @@ jobs:
               -o /tmp/yang-std/ietf-inet-types@2013-07-15.yang
             YANG_SEARCH="/tmp/yang-std"
           fi
-          yanglint --strict -p "${YANG_SEARCH}" \
+          yanglint -p "${YANG_SEARCH}" \
             yang/minedge-system.yang \
             yang/minedge-firewall.yang \
             yang/minedge-ha.yang
+          yanglint -s -t config -p "${YANG_SEARCH}" \
+            yang/minedge-system.yang \
+            yang/minedge-firewall.yang \
+            yang/minedge-ha.yang \
+            yang/examples/baseline-config.json
 
       - name: Check nftables baseline and compiled ruleset syntax
         run: |
