@@ -1,0 +1,115 @@
+{
+  "minedge-vpn:vpn": {
+    "wireguard": {
+      "interface": [
+        {
+          "name": "wg0",
+          "enabled": true,
+          "listen-port": 51820,
+          "mtu": 1420,
+          "vrf": "vrf-wan",
+          "address": ["10.200.0.1/24"],
+          "peer": [
+            {
+              "name": "hq-edge",
+              "public-key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+              "endpoint": "vpn.minedge.example",
+              "endpoint-port": 51820,
+              "persistent-keepalive": 25,
+              "allowed-ips": ["10.100.0.0/16"]
+            }
+          ]
+        }
+      ]
+    },
+    "ipsec": {
+      "enabled": false
+    },
+    "psp": {
+      "enabled": false
+    }
+  },
+  "minedge-services:services": {
+    "dhcpv4": {
+      "enabled": true,
+      "subnet": [
+        {
+          "name": "lan-main",
+          "interface": "lan0",
+          "prefix": "192.168.10.0/24",
+          "pool-start": "192.168.10.100",
+          "pool-end": "192.168.10.200",
+          "lease-time-sec": 43200,
+          "gateway": "192.168.10.1",
+          "dns-server": ["192.168.10.1"]
+        }
+      ]
+    },
+    "dhcpv6": {
+      "enabled": false
+    },
+    "dns": {
+      "enabled": true,
+      "dnssec": true,
+      "dot-enabled": true,
+      "doh-enabled": false,
+      "doq-enabled": false,
+      "rpz-enabled": true,
+      "listen-interface": ["lan0"],
+      "forward-upstream": ["1.1.1.1", "9.9.9.9"]
+    },
+    "nat64": {
+      "enabled": false,
+      "pool6": "64:ff9b::/96"
+    },
+    "upnp": {
+      "enabled": false
+    }
+  },
+  "minedge-access:access": {
+    "pppoe-server": {
+      "enabled": false,
+      "service-name": "minedge-pppoe",
+      "mtu": 1492,
+      "max-sessions": 4096
+    },
+    "radius": {
+      "enabled": false
+    },
+    "captive-portal": {
+      "enabled": false
+    }
+  },
+  "minedge-xdp:xdp": {
+    "enabled": true,
+    "require-signed-bpf": true,
+    "interface": ["wan0"],
+    "ddos-ratelimit": {
+      "syn-pps-limit": 50000,
+      "udp-pps-limit": 100000
+    },
+    "blocklist-prefix": ["198.51.100.0/24", "2001:db8:dead::/48"]
+  },
+  "minedge-telemetry:telemetry": {
+    "syslog": {
+      "enabled": true,
+      "server": "logs.minedge.example",
+      "port": 6514,
+      "tls": true
+    },
+    "ipfix": {
+      "enabled": true,
+      "collector": "192.0.2.50",
+      "port": 4739,
+      "interface": "wan0",
+      "sampling-rate": 1000
+    },
+    "gnmi": {
+      "enabled": true,
+      "sample-interval-ms": 1000
+    },
+    "kfree-skb-monitor": {
+      "enabled": true
+    }
+  }
+}

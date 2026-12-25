@@ -1,0 +1,24 @@
+{
+  "suite": "minedge-rfc2544-rfc9004",
+  "targetKernel": "7.3-lts",
+  "clockSync": {
+    "protocol": "IEEE-1588-PTP",
+    "tools": ["ptp4l", "phc2sys"],
+    "hardwareTimestamping": true
+  },
+  "frameSizesBytes": [64, 128, 256, 512, 1024, 1280, 1518, "IMIX"],
+  "durationSecondsPerTrial": 60,
+  "maxLossPercent": 0.001,
+  "latencyLoadLevelsPercent": [80, 100],
+  "rfc9004BackToBack": {
+    "repetitions": 5,
+    "maxVariancePercent": 5.0
+  },
+  "mandatoryBackgroundControlPlane": {
+    "bgpSessionActive": true,
+    "ptpSyncActive": true,
+    "gnmiSampleIntervalMs": 1000,
+    "syslogTlsActive": true,
+    "accEcnDefaultEnabled": true
+  }
+}

@@ -1,0 +1,112 @@
+module minedge-telemetry {
+  yang-version 1.1;
+  namespace "urn:minedge:yang:telemetry";
+  prefix me-tel;
+
+  import ietf-inet-types {
+    prefix inet;
+  }
+
+  organization
+    "MinEdge Project";
+  contact
+    "https://github.com/minedge-os";
+  description
+    "Model observabilitas MinEdge: syslog TLS (RFC 5424), IPFIX (RFC 7011),
+     gNMI streaming, alerting, dan metrik eBPF kfree_skb untuk minedge-obs.";
+
+  revision 2026-12-25 {
+    description
+      "Revisi awal tahap 3 untuk MinEdge OS.";
+  }
+
+  container telemetry {
+    description
+      "Pengaturan pengiriman log, flow accounting, dan peringatan.";
+
+    container syslog {
+      description
+        "Pengiriman syslog jarak jauh RFC 5424 terenkripsi TLS 1.3.";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+
+      leaf server {
+        type inet:host;
+      }
+
+      leaf port {
+        type inet:port-number;
+        default 6514;
+      }
+
+      leaf tls {
+        type boolean;
+        default true;
+      }
+    }
+
+    container ipfix {
+      description
+        "Ekspor metadata aliran RFC 7011 (pmacct).";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+
+      leaf collector {
+        type inet:ip-address-no-zone;
+      }
+
+      leaf port {
+        type inet:port-number;
+        default 4739;
+      }
+
+      leaf interface {
+        type string {
+          length "1..15";
+          pattern "[a-zA-Z0-9._-]+";
+        }
+        default "wan0";
+      }
+
+      leaf sampling-rate {
+        type uint32 {
+          range "1..1000000";
+        }
+        default 1000;
+      }
+    }
+
+    container gnmi {
+      description
+        "Streaming telemetri gNMI (mTLS, peran telemetry-ro).";
+
+      leaf enabled {
+        type boolean;
+        default true;
+      }
+
+      leaf sample-interval-ms {
+        type uint32 {
+          range "100..60000";
+        }
+        default 1000;
+      }
+    }
+
+    container kfree-skb-monitor {
+      description
+        "Pelacakan alasan drop paket kernel via eBPF kfree_skb tracepoint.";
+
+      leaf enabled {
+        type boolean;
+        default true;
+      }
+    }
+  }
+}

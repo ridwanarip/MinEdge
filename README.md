@@ -2,7 +2,7 @@
 
 Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan secara murni **Linux 7.3 LTS** (x86_64 UEFI), dikemas sebagai *immutable OS* berbasis **`mkosi`** (**UKI**, **`dm-verity`**, **UEFI Secure Boot**), dengan pembaruan atomik **A/B** dan *Single Source of Truth* melalui **`sysrepo` / YANG 1.1**.
 
-> **Status Repositori:** Dokumentasi arsitektur, spesifikasi turunan, template konfigurasi Fase 1, 6 skema YANG 1.1, unit `systemd` A/B, *installer* GPT, CI/CD SHA-pinned + rilis `mkosi`, dan prototipe 3 *adapter* (`minedge-fwd`, `minedge-ha`, `minedge-netd`).
+> **Status Repositori:** Cetak biru lengkap **MinEdge OS** — dokumentasi arsitektur, template konfigurasi Fase 1, **8 skema YANG 1.1**, unit `systemd` A/B, *installer* GPT, **6 prototipe *adapter*** (`netd`, `fwd`, `frr`, `ha`, `svcd`, `obs`), *harness* uji lab (`QEMU`, `TRex`, `Flent`), CI/CD SHA-pinned, serta `SECURITY.md`/`CONTRIBUTING.md`/`LICENSE` (`Apache-2.0`).
 
 ---
 
@@ -10,7 +10,7 @@ Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan 
 
 ```text
 .
-├── README.md
+├── README.md · SECURITY.md · CONTRIBUTING.md · LICENSE
 ├── preview.mjs                                # Server pratinjau dokumen lokal (zero-dependency Node.js)
 ├── package.json
 ├── docs/
@@ -19,46 +19,31 @@ Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan 
 │   ├── 03-kontrak-yang-sysrepo-adapter.md
 │   └── 04-rencana-uji-dan-kepatuhan.md
 ├── configs/
-│   ├── mkosi.conf
-│   ├── kernel-7.3-minedge.config
-│   ├── nftables-baseline.conf
-│   └── sysctl-router.conf
+│   ├── mkosi.conf · kernel-7.3-minedge.config
+│   └── nftables-baseline.conf · sysctl-router.conf
 ├── yang/
-│   ├── minedge-system.yang
-│   ├── minedge-firewall.yang
-│   ├── minedge-ha.yang
-│   ├── minedge-vpn.yang
-│   ├── minedge-services.yang
-│   ├── minedge-access.yang
-│   └── examples/baseline-config.json
+│   ├── minedge-system.yang · minedge-firewall.yang · minedge-ha.yang
+│   ├── minedge-vpn.yang · minedge-services.yang · minedge-access.yang
+│   ├── minedge-xdp.yang · minedge-telemetry.yang
+│   └── examples/
+│       ├── baseline-config.json
+│       └── full-stack-config.json
 ├── systemd/
 │   ├── minedge-healthcheck.service
-│   └── sysupdate.d/
-│       ├── 10-minedge-root.transfer
-│       ├── 20-minedge-verity.transfer
-│       ├── 30-minedge-verity-sig.transfer
-│       └── 40-minedge-uki.transfer
+│   └── sysupdate.d/ (10-root, 20-verity, 30-verity-sig, 40-uki)
 ├── scripts/
-│   ├── minedge-healthcheck.sh
-│   ├── minedge-factory-reset.sh
-│   └── minedge-install.sh
+│   ├── minedge-healthcheck.sh · minedge-factory-reset.sh · minedge-install.sh
 ├── adapters/
-│   ├── minedge-fwd/
-│   │   ├── minedge-fwd.mjs
-│   │   ├── lib/compiler.mjs
-│   │   ├── lib/applier.mjs
-│   │   └── test/compiler.test.mjs
-│   ├── minedge-ha/
-│   │   ├── minedge-ha.mjs
-│   │   ├── lib/compiler.mjs
-│   │   └── test/compiler.test.mjs
-│   └── minedge-netd/
-│       ├── minedge-netd.mjs
-│       ├── lib/compiler.mjs
-│       └── test/compiler.test.mjs
+│   ├── minedge-netd/    # systemd-networkd (.netdev/.network, VLAN, LACP)
+│   ├── minedge-fwd/     # nftables compiler + atomic rollback applier
+│   ├── minedge-frr/     # FRR (BGP/RPKI/RFC 9234/BFD/OSPF)
+│   ├── minedge-ha/      # keepalived VRRP + conntrackd
+│   ├── minedge-svcd/    # Unbound DNS, Kea DHCPv4, WireGuard
+│   └── minedge-obs/     # chrony, rsyslog TLS (RFC 5424), pmacct IPFIX (RFC 7011)
+├── tests/lab/
+│   ├── qemu-ab-smoke.sh · trex-rfc2544-profile.json · flent-rrul-runner.sh
 └── .github/workflows/
-    ├── ci.yml
-    └── release-mkosi.yml
+    ├── ci.yml · release-mkosi.yml
 ```
 
 ---
@@ -85,27 +70,26 @@ Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan 
 
 ---
 
-## Skema YANG, Unit A/B, Installer, CI/CD & Prototipe *Adapter*
+## Skema YANG, Unit A/B, 6 *Adapter*, Lab & Rilis
 
 | Komponen | File Utama | Ringkasan |
 | :--- | :--- | :--- |
-| **Modul YANG 1.1** | [minedge-system.yang](yang/minedge-system.yang) · [minedge-firewall.yang](yang/minedge-firewall.yang) · [minedge-ha.yang](yang/minedge-ha.yang) · [minedge-vpn.yang](yang/minedge-vpn.yang) · [minedge-services.yang](yang/minedge-services.yang) · [minedge-access.yang](yang/minedge-access.yang) | 6 skema modul inti + contoh [baseline-config.json](yang/examples/baseline-config.json). |
-| **`systemd`, A/B & Installer** | [minedge-healthcheck.service](systemd/minedge-healthcheck.service) · [minedge-healthcheck.sh](scripts/minedge-healthcheck.sh) · [minedge-factory-reset.sh](scripts/minedge-factory-reset.sh) · [minedge-install.sh](scripts/minedge-install.sh) | Verifikasi *post-boot* + `systemd-bless-boot`, 4 file `.transfer` `systemd-sysupdate` (`tries=3`), *factory reset* LUKS2/TPM2, dan *installer* partisi GPT A/B (`--dry-run` default). |
-| **CI/CD & Rilis** | [.github/workflows/ci.yml](.github/workflows/ci.yml) · [.github/workflows/release-mkosi.yml](.github/workflows/release-mkosi.yml) | Action dipin ke *commit SHA*, validasi JS/shell/`shellcheck`/`yanglint`/`nft -c`, unit test 3 *adapter*, SBOM SPDX sebagai *artifact*, *gate* CVE Trivy `v0.36.0`, dan workflow rilis `mkosi` bertag. |
-| **Prototipe *Adapter*** | [minedge-fwd.mjs](adapters/minedge-fwd/minedge-fwd.mjs) · [minedge-ha.mjs](adapters/minedge-ha/minedge-ha.mjs) · [minedge-netd.mjs](adapters/minedge-netd/minedge-netd.mjs) | Kompilator ketat JSON → `nftables` (rollback atomik), `keepalived`/`conntrackd`, dan `.netdev`/`.network` (`systemd-networkd`). |
+| **8 Modul YANG 1.1** | [minedge-system.yang](yang/minedge-system.yang) · [minedge-firewall.yang](yang/minedge-firewall.yang) · [minedge-ha.yang](yang/minedge-ha.yang) · [minedge-vpn.yang](yang/minedge-vpn.yang) · [minedge-services.yang](yang/minedge-services.yang) · [minedge-access.yang](yang/minedge-access.yang) · [minedge-xdp.yang](yang/minedge-xdp.yang) · [minedge-telemetry.yang](yang/minedge-telemetry.yang) | Seluruh modul ekstensi MinEdge + [baseline-config.json](yang/examples/baseline-config.json) & [full-stack-config.json](yang/examples/full-stack-config.json). |
+| **6 Prototipe *Adapter*** | [minedge-netd.mjs](adapters/minedge-netd/minedge-netd.mjs) · [minedge-fwd.mjs](adapters/minedge-fwd/minedge-fwd.mjs) · [minedge-frr.mjs](adapters/minedge-frr/minedge-frr.mjs) · [minedge-ha.mjs](adapters/minedge-ha/minedge-ha.mjs) · [minedge-svcd.mjs](adapters/minedge-svcd/minedge-svcd.mjs) · [minedge-obs.mjs](adapters/minedge-obs/minedge-obs.mjs) | Kompilator ketat + *unit test* (`npm test`) untuk seluruh 6 lapisan layanan router. |
+| **`systemd`, A/B & Installer** | [minedge-healthcheck.service](systemd/minedge-healthcheck.service) · [minedge-healthcheck.sh](scripts/minedge-healthcheck.sh) · [minedge-factory-reset.sh](scripts/minedge-factory-reset.sh) · [minedge-install.sh](scripts/minedge-install.sh) | Verifikasi *post-boot* + `systemd-bless-boot`, `systemd-sysupdate`, *factory reset* LUKS2/TPM2, dan *installer* GPT A/B. |
+| **Uji Lab (`tests/lab/`)** | [qemu-ab-smoke.sh](tests/lab/qemu-ab-smoke.sh) · [trex-rfc2544-profile.json](tests/lab/trex-rfc2544-profile.json) · [flent-rrul-runner.sh](tests/lab/flent-rrul-runner.sh) | *Harness* uji boot QEMU/OVMF, profil TRex RFC 2544/9004, dan runner Flent RRUL (`--dry-run` default). |
+| **CI/CD & Kepatuhan** | [.github/workflows/ci.yml](.github/workflows/ci.yml) · [.github/workflows/release-mkosi.yml](.github/workflows/release-mkosi.yml) · [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) | Action dipin *commit SHA*, validasi 8 modul YANG & 6 *adapter*, 1 SBOM SPDX tunggal, Trivy `v0.36.0`, kebijakan EU CRA Pasal 14, dan lisensi `Apache-2.0`. |
 
-### Menguji Prototipe & *Installer*
+### Menjalankan Pengujian
 
 ```bash
-# Jalankan seluruh unit test adapter (node:test)
+# Seluruh unit test 6 adapter (node:test)
 npm test
 
-# Dry-run kompilasi baseline YANG
-node adapters/minedge-fwd/minedge-fwd.mjs --input yang/examples/baseline-config.json --dry-run
-node adapters/minedge-ha/minedge-ha.mjs --input yang/examples/baseline-config.json --dry-run
-
-# Dry-run rencana partisi GPT A/B (aman, tidak mengubah disk)
+# Dry-run installer & skrip lab
 bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile smb --dry-run
+bash tests/lab/qemu-ab-smoke.sh --image build/out/minedge-os.raw --dry-run
+bash tests/lab/flent-rrul-runner.sh --host 192.0.2.10 --profile 1gbps --dry-run
 ```
 
 ---

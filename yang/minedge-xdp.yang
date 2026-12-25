@@ -1,0 +1,79 @@
+module minedge-xdp {
+  yang-version 1.1;
+  namespace "urn:minedge:yang:xdp";
+  prefix me-xdp;
+
+  import ietf-inet-types {
+    prefix inet;
+  }
+
+  organization
+    "MinEdge Project";
+  contact
+    "https://github.com/minedge-os";
+  description
+    "Model XDP / eBPF fast-path (daftar blokir stateless, rate-limit SYN/UDP,
+     dan penegakan signed BPF pada Linux 7.3 LTS) untuk adapter minedge-fwd.";
+
+  revision 2026-12-25 {
+    description
+      "Revisi awal tahap 3 untuk MinEdge OS.";
+  }
+
+  container xdp {
+    description
+      "Konfigurasi filter XDP di level driver sebelum alokasi sk_buff.";
+
+    leaf enabled {
+      type boolean;
+      default false;
+    }
+
+    leaf require-signed-bpf {
+      type boolean;
+      default true;
+      description
+        "Wajibkan tanda tangan kriptografi pada program eBPF/XDP (Linux 7.3 LTS).";
+    }
+
+    leaf-list interface {
+      type string {
+        length "1..15";
+        pattern "[a-zA-Z0-9._-]+";
+      }
+    }
+
+    container ddos-ratelimit {
+      description
+        "Batas laju stateless anti-flood SYN/UDP per antarmuka.";
+
+      leaf syn-pps-limit {
+        type uint32;
+        default 50000;
+      }
+
+      leaf udp-pps-limit {
+        type uint32;
+        default 100000;
+      }
+    }
+
+    leaf-list blocklist-prefix {
+      type inet:ip-prefix;
+      description
+        "Daftar prefix IPv4/IPv6 yang dibuang di XDP_DROP.";
+    }
+
+    container state {
+      config false;
+
+      leaf dropped-packets {
+        type uint64;
+      }
+
+      leaf passed-packets {
+        type uint64;
+      }
+    }
+  }
+}

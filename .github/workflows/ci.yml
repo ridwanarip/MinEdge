@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   validate-configs-and-adapters:
-    name: Validate Scripts, Preview, YANG & Adapters
+    name: Validate Scripts, Preview, YANG & All 6 Adapters
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -23,32 +23,43 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Check preview.mjs and adapter syntax
+      - name: Check preview.mjs and all 6 adapter syntax
         run: |
           node --check preview.mjs
-          node --check adapters/minedge-fwd/minedge-fwd.mjs
-          node --check adapters/minedge-fwd/lib/compiler.mjs
-          node --check adapters/minedge-fwd/lib/applier.mjs
-          node --check adapters/minedge-ha/minedge-ha.mjs
-          node --check adapters/minedge-ha/lib/compiler.mjs
-          node --check adapters/minedge-netd/minedge-netd.mjs
-          node --check adapters/minedge-netd/lib/compiler.mjs
+          for f in \
+            adapters/minedge-fwd/minedge-fwd.mjs \
+            adapters/minedge-fwd/lib/compiler.mjs \
+            adapters/minedge-fwd/lib/applier.mjs \
+            adapters/minedge-ha/minedge-ha.mjs \
+            adapters/minedge-ha/lib/compiler.mjs \
+            adapters/minedge-netd/minedge-netd.mjs \
+            adapters/minedge-netd/lib/compiler.mjs \
+            adapters/minedge-frr/minedge-frr.mjs \
+            adapters/minedge-frr/lib/compiler.mjs \
+            adapters/minedge-svcd/minedge-svcd.mjs \
+            adapters/minedge-svcd/lib/compiler.mjs \
+            adapters/minedge-obs/minedge-obs.mjs \
+            adapters/minedge-obs/lib/compiler.mjs; do
+            node --check "$f"
+          done
 
-      - name: Run adapter unit tests (fwd, ha, netd)
+      - name: Run all 6 adapter unit test suites
         run: npm test
 
-      - name: Dry-run minedge-fwd and minedge-ha compilers
+      - name: Dry-run adapter compilers against baseline and full-stack YANG JSON
         run: |
           node adapters/minedge-fwd/minedge-fwd.mjs --input yang/examples/baseline-config.json --dry-run > /tmp/minedge-generated.nft
           node adapters/minedge-ha/minedge-ha.mjs --input yang/examples/baseline-config.json --dry-run > /dev/null
+          node adapters/minedge-svcd/minedge-svcd.mjs --input yang/examples/full-stack-config.json --dry-run > /dev/null
+          node adapters/minedge-obs/minedge-obs.mjs --input yang/examples/full-stack-config.json --dry-run > /dev/null
 
-      - name: Check shell scripts syntax and installer dry-run
+      - name: Check shell scripts syntax and dry-runs
         run: |
-          bash -n scripts/minedge-healthcheck.sh
-          bash -n scripts/minedge-factory-reset.sh
-          bash -n scripts/minedge-install.sh
-          bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile smb --dry-run
-          bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile edge --dry-run
+          bash -n scripts/*.sh tests/lab/*.sh
+          bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile smb --dry-run > /dev/null
+          bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile edge --dry-run > /dev/null
+          bash tests/lab/qemu-ab-smoke.sh --image build/out/minedge-os.raw --dry-run > /dev/null
+          bash tests/lab/flent-rrul-runner.sh --host 192.0.2.10 --profile 1gbps --dry-run > /dev/null
 
       - name: Install validators (nftables, yanglint, shellcheck)
         run: |
@@ -64,9 +75,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends nftables "${YANG_PKG}" shellcheck iproute2 curl ca-certificates
 
       - name: Lint shell scripts
-        run: shellcheck scripts/minedge-healthcheck.sh scripts/minedge-factory-reset.sh scripts/minedge-install.sh
+        run: shellcheck scripts/*.sh tests/lab/*.sh
 
-      - name: Validate YANG 1.1 modules (yanglint)
+      - name: Validate all 8 YANG 1.1 modules and example datastores (yanglint)
         run: |
           YANG_SEARCH=""
           EXISTING_INET="$(find /usr/share -name 'ietf-inet-types*.yang' 2>/dev/null | head -n 1 || true)"
@@ -85,12 +96,21 @@ jobs:
             yang/minedge-ha.yang \
             yang/minedge-vpn.yang \
             yang/minedge-services.yang \
-            yang/minedge-access.yang
+            yang/minedge-access.yang \
+            yang/minedge-xdp.yang \
+            yang/minedge-telemetry.yang
           yanglint -t config -p "${YANG_SEARCH}" \
             yang/minedge-system.yang \
             yang/minedge-firewall.yang \
             yang/minedge-ha.yang \
             yang/examples/baseline-config.json
+          yanglint -t config -p "${YANG_SEARCH}" \
+            yang/minedge-vpn.yang \
+            yang/minedge-services.yang \
+            yang/minedge-access.yang \
+            yang/minedge-xdp.yang \
+            yang/minedge-telemetry.yang \
+            yang/examples/full-stack-config.json
 
       - name: Check nftables baseline and compiled ruleset syntax
         run: |
@@ -122,6 +142,7 @@ jobs:
         with:
           format: spdx-json
           output-file: minedge-repo.spdx.json
+          upload-artifact: false
 
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
