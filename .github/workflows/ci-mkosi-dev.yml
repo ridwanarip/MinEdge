@@ -98,6 +98,9 @@ jobs:
           sed -i 's|^UnifiedKernelImages=.*|UnifiedKernelImages=auto|' "${MKOSI_CTX}/mkosi.conf"
           cp -a build/mkosi.extra "${MKOSI_CTX}/mkosi.extra"
           cp -a mkosi.repart "${MKOSI_CTX}/mkosi.repart"
+          # Unsigned dev CI build: allocate Slot A verity-sig space without requiring offline KMS key.
+          # Production release-mkosi.yml keeps Verity=signature intact.
+          sed -i '/^Verity=/d; /^VerityMatchKey=/d' "${MKOSI_CTX}/mkosi.repart/30-verity-sig-a.conf"
 
           OUT_ABS="$(pwd)/build/out"
           sudo mkosi \
