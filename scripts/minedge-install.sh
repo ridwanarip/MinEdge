@@ -13,15 +13,17 @@ GUID_LINUX_GENERIC="0FC63DAF-8483-4772-8E79-3D69D8477DE4"
 
 DISK=""
 PROFILE="smb"
+VERSION="0.1.0"
 APPLY=0
 
 usage() {
   cat <<'EOF'
-Penggunaan: minedge-install.sh --disk /dev/sdX [--profile smb|edge] [--apply]
+Penggunaan: minedge-install.sh --disk /dev/sdX [--profile smb|edge] [--version <ver>] [--apply]
 
 Opsi:
   --disk <path>       Perangkat blok target (mis. /dev/nvme0n1 atau /dev/vda)
   --profile smb|edge  Profil ukuran partisi (default: smb)
+  --version <ver>     Versi awal untuk label Slot A minedge-os_<ver> (default: 0.1.0)
   --apply             Terapkan partisi secara nyata (membutuhkan root + konfirmasi)
   --dry-run           Tampilkan rencana perintah sgdisk tanpa mengubah disk (default)
 EOF
@@ -35,6 +37,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --profile)
       PROFILE="${2:-}"
+      shift 2
+      ;;
+    --version)
+      VERSION="${2:-}"
       shift 2
       ;;
     --apply)
@@ -68,6 +74,14 @@ if [[ ! "${DISK}" =~ ^/dev/[a-zA-Z0-9._-]+$ ]]; then
   exit 2
 fi
 
+if [[ ! "${VERSION}" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+  echo "Error: format versi tidak valid: ${VERSION}" >&2
+  exit 2
+fi
+
+SLOT_A_LABEL="minedge-os_${VERSION}"
+SLOT_B_LABEL="_empty"
+
 case "${PROFILE}" in
   smb)
     SZ_ESP="1G"
@@ -92,19 +106,19 @@ esac
 SGDISK_ARGS=(
   --zap-all
   --new="1:0:+${SZ_ESP}"        --typecode="1:${GUID_ESP}"               --change-name="1:ESP"
-  --new="2:0:+${SZ_ROOT}"       --typecode="2:${GUID_ROOT_X86_64}"       --change-name="2:ROOT_A"
-  --new="3:0:+${SZ_VERITY}"     --typecode="3:${GUID_VERITY_X86_64}"     --change-name="3:VERITY_A"
-  --new="4:0:+${SZ_VERITY_SIG}" --typecode="4:${GUID_VERITY_SIG_X86_64}" --change-name="4:VERITY_SIG_A"
-  --new="5:0:+${SZ_ROOT}"       --typecode="5:${GUID_ROOT_X86_64}"       --change-name="5:ROOT_B"
-  --new="6:0:+${SZ_VERITY}"     --typecode="6:${GUID_VERITY_X86_64}"     --change-name="6:VERITY_B"
-  --new="7:0:+${SZ_VERITY_SIG}" --typecode="7:${GUID_VERITY_SIG_X86_64}" --change-name="7:VERITY_SIG_B"
+  --new="2:0:+${SZ_ROOT}"       --typecode="2:${GUID_ROOT_X86_64}"       --change-name="2:${SLOT_A_LABEL}"
+  --new="3:0:+${SZ_VERITY}"     --typecode="3:${GUID_VERITY_X86_64}"     --change-name="3:${SLOT_A_LABEL}"
+  --new="4:0:+${SZ_VERITY_SIG}" --typecode="4:${GUID_VERITY_SIG_X86_64}" --change-name="4:${SLOT_A_LABEL}"
+  --new="5:0:+${SZ_ROOT}"       --typecode="5:${GUID_ROOT_X86_64}"       --change-name="5:${SLOT_B_LABEL}"
+  --new="6:0:+${SZ_VERITY}"     --typecode="6:${GUID_VERITY_X86_64}"     --change-name="6:${SLOT_B_LABEL}"
+  --new="7:0:+${SZ_VERITY_SIG}" --typecode="7:${GUID_VERITY_SIG_X86_64}" --change-name="7:${SLOT_B_LABEL}"
   --new="8:0:+${SZ_STATE}"      --typecode="8:${GUID_LINUX_GENERIC}"     --change-name="8:STATE"
   --new="9:0:0"                 --typecode="9:${GUID_LINUX_GENERIC}"     --change-name="9:LOG_CRASH"
   "${DISK}"
 )
 
 if [[ "${APPLY}" -eq 0 ]]; then
-  echo "[minedge-install] DRY-RUN profil='${PROFILE}' target='${DISK}'"
+  echo "[minedge-install] DRY-RUN profil='${PROFILE}' version='${VERSION}' target='${DISK}'"
   printf 'sgdisk'
   for arg in "${SGDISK_ARGS[@]}"; do
     printf ' %q' "${arg}"

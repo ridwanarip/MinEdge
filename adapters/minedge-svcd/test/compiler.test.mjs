@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  compileAccelPppConfig,
+  compileFreeradiusClientsConfig,
+  compileJoolNat64Config,
   compileKeaDhcp4Config,
+  compileStrongswanConfig,
   compileUnboundConfig,
   compileWireguardConfigs,
 } from '../lib/compiler.mjs';
@@ -138,5 +142,100 @@ describe('minedge-svcd compiler', () => {
         },
       },
     }), /CIDR tidak valid/);
+  });
+
+  it('compiles StrongSwan IKEv2 swanctl.conf and rejects invalid IKE version or selectors', () => {
+    const out = compileStrongswanConfig({
+      'minedge-vpn:vpn': {
+        ipsec: {
+          enabled: true,
+          tunnel: [{
+            name: 'branch-a',
+            'local-address': '198.51.100.1',
+            'remote-address': 'peer.example.net',
+            'ike-version': 'ikev2',
+            'local-ts': ['10.10.0.0/16'],
+            'remote-ts': ['10.20.0.0/16'],
+          }],
+        },
+      },
+    });
+    assert.match(out, /branch-a \{/);
+    assert.match(out, /version = 2/);
+    assert.match(out, /local_ts = 10\.10\.0\.0\/16/);
+    assert.match(out, /remote_ts = 10\.20\.0\.0\/16/);
+
+    assert.throws(() => compileStrongswanConfig({
+      vpn: {
+        ipsec: {
+          enabled: true,
+          tunnel: [{ name: 'bad', 'local-address': '198.51.100.1', 'remote-address': 'peer.example', 'ike-version': 'ikev1', 'local-ts': ['10.0.0.0/24'], 'remote-ts': ['10.1.0.0/24'] }],
+        },
+      },
+    }), /wajib ikev2/);
+  });
+
+  it('compiles Jool NAT64 config and rejects IPv4 prefix in pool6', () => {
+    const out = compileJoolNat64Config({
+      'minedge-services:services': {
+        nat64: {
+          enabled: true,
+          pool6: '64:ff9b::/96',
+          'pool4-address': '203.0.113.10',
+        },
+      },
+    });
+    const parsed = JSON.parse(out);
+    assert.equal(parsed.enabled, true);
+    assert.equal(parsed.global.pool6, '64:ff9b::/96');
+    assert.equal(parsed.pool4.length, 3);
+    assert.equal(parsed.pool4[0].prefix, '203.0.113.10/32');
+
+    assert.throws(() => compileJoolNat64Config({
+      services: { nat64: { enabled: true, pool6: '192.0.2.0/24' } },
+    }), /CIDR tidak valid/);
+  });
+
+  it('compiles accel-ppp PPPoE and FreeRADIUS clients config with RADIUS CoA and Blast-RADIUS protection', () => {
+    const accessPayload = {
+      'minedge-access:access': {
+        'pppoe-server': {
+          enabled: true,
+          interface: ['lan0'],
+          'service-name': 'isp-fiber',
+          mtu: 1492,
+          'ip-pool': '100.64.0.0/16',
+          'max-sessions': 2000,
+        },
+        radius: {
+          enabled: true,
+          server: [{
+            name: 'rad1',
+            address: '192.0.2.20',
+            'auth-port': 1812,
+            'acct-port': 1813,
+            'coa-port': 3799,
+            'timeout-sec': 5,
+          }],
+        },
+      },
+    };
+    const pppoeOut = compileAccelPppConfig(accessPayload);
+    assert.match(pppoeOut, /service-name=isp-fiber/);
+    assert.match(pppoeOut, /gw-ip-address=100\.64\.0\.1/);
+    assert.match(pppoeOut, /pool=100\.64\.0\.0\/16/);
+    assert.match(pppoeOut, /dae-server=192\.0\.2\.20:3799/);
+
+    const radOut = compileFreeradiusClientsConfig(accessPayload);
+    assert.match(radOut, /client rad1 \{/);
+    assert.match(radOut, /require_message_authenticator = yes/);
+    assert.match(radOut, /secret = \$ENV\{MINEDGE_RADIUS_SECRET\}/);
+
+    assert.throws(() => compileAccelPppConfig({
+      access: { 'pppoe-server': { enabled: true, interface: [] } },
+    }), /Minimal satu antarmuka/);
+    assert.throws(() => compileFreeradiusClientsConfig({
+      access: { radius: { enabled: true, server: [] } },
+    }), /Minimal satu server/);
   });
 });

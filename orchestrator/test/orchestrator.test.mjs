@@ -170,11 +170,18 @@ test('enforces RBAC role restrictions across modules', async () => {
   await assert.rejects(() => orch.commit({ role: 'sec-auditor' }), /read-only/);
   await assert.rejects(() => orch.commit({ role: 'telemetry-ro' }), /read-only/);
 
-  // isp-ops may only touch minedge-access
-  const accessOnly = deepMerge(baseline, { 'minedge-access:access': { 'pppoe-server': { enabled: true } } });
+  // isp-ops may only touch minedge-access and triggers minedge-svcd compilation
+  const accessOnly = deepMerge(baseline, {
+    'minedge-access:access': {
+      'pppoe-server': { enabled: true, interface: ['lan0'], 'ip-pool': '100.64.0.0/16' },
+    },
+  });
   orch.editCandidate(accessOnly);
   const okIsp = await orch.commit({ role: 'isp-ops' });
   assert.equal(okIsp.ok, true);
+  const svcdPlan = okIsp.adapters.find((a) => a.id === 'minedge-svcd');
+  assert.ok(svcdPlan, 'minedge-svcd should run for minedge-access changes');
+  assert.ok(svcdPlan.files.some((f) => f.file === 'accel-ppp.conf'));
 
   const fwChange = deepMerge(accessOnly, { 'minedge-firewall:firewall': { 'log-rate-per-minute': 10 } });
   orch.editCandidate(fwChange);

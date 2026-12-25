@@ -61,8 +61,8 @@ jobs:
       - name: Check shell scripts syntax and dry-runs
         run: |
           bash -n scripts/*.sh tests/lab/*.sh
-          bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile smb --dry-run > /dev/null
-          bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile edge --dry-run > /dev/null
+          bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile smb --version 0.1.0 --dry-run > /dev/null
+          bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile edge --version 0.1.0 --dry-run > /dev/null
           bash tests/lab/qemu-ab-smoke.sh --image build/out/minedge-os.raw --dry-run > /dev/null
           bash tests/lab/flent-rrul-runner.sh --host 192.0.2.10 --profile 1gbps --dry-run > /dev/null
           bash scripts/sync-mkosi-extra.sh --dest /tmp/minedge-mkosi-extra --verify > /dev/null

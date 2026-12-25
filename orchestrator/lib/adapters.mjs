@@ -9,7 +9,11 @@ import {
   compileKeepalivedConfig,
 } from '../../adapters/minedge-ha/lib/compiler.mjs';
 import {
+  compileAccelPppConfig,
+  compileFreeradiusClientsConfig,
+  compileJoolNat64Config,
   compileKeaDhcp4Config,
+  compileStrongswanConfig,
   compileUnboundConfig,
   compileWireguardConfigs,
 } from '../../adapters/minedge-svcd/lib/compiler.mjs';
@@ -51,7 +55,9 @@ export function hasServicesOrVpnConfig(config) {
     hasOwn(config, 'minedge-services:services') ||
     hasOwn(config, 'services') ||
     hasOwn(config, 'minedge-vpn:vpn') ||
-    hasOwn(config, 'vpn')
+    hasOwn(config, 'vpn') ||
+    hasOwn(config, 'minedge-access:access') ||
+    hasOwn(config, 'access')
   );
 }
 
@@ -123,9 +129,15 @@ export function createDefaultAdapters(hooks = createInMemoryApplyHooks()) {
       if (hasOwn(config, 'minedge-services:services') || hasOwn(config, 'services')) {
         out['unbound.conf'] = compileUnboundConfig(config);
         out['kea-dhcp4.conf'] = compileKeaDhcp4Config(config);
+        out['jool-nat64.json'] = compileJoolNat64Config(config);
       }
       if (hasOwn(config, 'minedge-vpn:vpn') || hasOwn(config, 'vpn')) {
         Object.assign(out, compileWireguardConfigs(config));
+        out['swanctl.conf'] = compileStrongswanConfig(config);
+      }
+      if (hasOwn(config, 'minedge-access:access') || hasOwn(config, 'access')) {
+        out['accel-ppp.conf'] = compileAccelPppConfig(config);
+        out['freeradius-clients.conf'] = compileFreeradiusClientsConfig(config);
       }
       return Object.keys(out).length > 0 ? out : null;
     }),
