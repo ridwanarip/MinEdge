@@ -97,6 +97,7 @@ jobs:
           sed -i 's|^Sign=.*|Sign=no|' "${MKOSI_CTX}/mkosi.conf"
           sed -i 's|^UnifiedKernelImages=.*|UnifiedKernelImages=auto|' "${MKOSI_CTX}/mkosi.conf"
           sed -i '/^[[:space:]]*quiet$/d' "${MKOSI_CTX}/mkosi.conf"
+          sed -i '/^KernelCommandLine=$/a\    systemd.journald.forward_to_console=1\n    systemd.journald.max_level_console=err' "${MKOSI_CTX}/mkosi.conf"
           cp -a build/mkosi.extra "${MKOSI_CTX}/mkosi.extra"
           cp -a mkosi.repart "${MKOSI_CTX}/mkosi.repart"
           # Unsigned dev CI build: allocate Slot A verity-sig space without requiring offline KMS key.
