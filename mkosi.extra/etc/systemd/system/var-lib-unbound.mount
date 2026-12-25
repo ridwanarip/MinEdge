@@ -1,0 +1,19 @@
+# MinEdge OS — Ephemeral tmpfs fallback for /var/lib/unbound on read-only EROFS
+# Aktif hanya bila /var/lib/unbound belum writable (mis. boot dev CI tanpa mount STATE).
+# Pada produksi dengan partisi STATE persisten yang writable, unit ini otomatis dilewati.
+
+[Unit]
+Description=Writable tmpfs fallback for Unbound state on read-only rootfs
+DefaultDependencies=no
+Conflicts=umount.target
+Before=local-fs.target umount.target unbound.service minedge-unbound-state-init.service
+ConditionPathIsReadWrite=!/var/lib/unbound
+
+[Mount]
+What=tmpfs
+Where=/var/lib/unbound
+Type=tmpfs
+Options=mode=0755,nosuid,nodev,noexec,size=16m
+
+[Install]
+WantedBy=local-fs.target

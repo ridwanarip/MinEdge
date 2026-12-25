@@ -1,10 +1,13 @@
 # MinEdge OS — Declarative systemd Service Preset
 # Mengaktifkan layanan inti router secara otomatis pada boot pertama.
 
+enable dbus.socket
 enable systemd-networkd.service
 enable nftables.service
 enable frr.service
 enable unbound.service
+enable var-lib-unbound.mount
+enable minedge-unbound-state-init.service
 enable chrony.service
 enable rsyslog.service
 enable sysrepo-plugind.service
@@ -12,6 +15,7 @@ enable minedge-healthcheck.service
 
 # Layanan opsional/berisiko nonaktif secara default (secure-by-default)
 # Aktifkan minedge-orchestrator.service setelah binding daemon sysrepo terpasang.
+disable unbound-resolvconf.service
 disable minedge-orchestrator.service
 disable netopeer2-server.service
 disable kea-dhcp4-server.service

@@ -165,6 +165,8 @@ jobs:
               --run > "${SERIAL_LOG}" 2>&1 || true
           echo "=== QEMU serial tail ==="
           tail -n 120 "${SERIAL_LOG}" || true
+          echo "=== FAILED units summary ==="
+          grep -F "FAILED" "${SERIAL_LOG}" | sort -u || echo "No FAILED units detected."
           if grep -Eq "No bootable option or device was found" "${SERIAL_LOG}"; then
             echo "Error: OVMF gagal menemukan/memuat bootloader EFI di image disk." >&2
             exit 1

@@ -1,0 +1,17 @@
+# MinEdge OS — Ensure Unbound state directory ownership & root trust anchor
+# Menyiapkan /var/lib/unbound milik user unbound serta menyalin /usr/share/dns/root.key
+# bila root.key belum ada (tidak pernah menimpa root.key RFC 5011 yang sudah aktif).
+
+[Unit]
+Description=Prepare Unbound state directory and seed root trust anchor
+After=local-fs.target var-lib-unbound.mount systemd-sysusers.service
+Before=unbound.service
+ConditionPathIsReadWrite=/var/lib/unbound
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'chown unbound:unbound /var/lib/unbound && { [ -s /var/lib/unbound/root.key ] || [ ! -f /usr/share/dns/root.key ] || install -o unbound -g unbound -m 0644 /usr/share/dns/root.key /var/lib/unbound/root.key; }'
+
+[Install]
+WantedBy=multi-user.target
