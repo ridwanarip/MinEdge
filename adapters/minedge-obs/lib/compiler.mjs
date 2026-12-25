@@ -21,6 +21,10 @@ function assertPort(port, field) {
   return port;
 }
 
+// Catatan integrasi runtime Debian Trixie (terverifikasi CI Run #29):
+// pasang keluaran ke /etc/chrony/chrony.conf (atau drop-in /etc/chrony/conf.d/),
+// bukan /etc/chrony.conf. Unit chrony.service bawaan memakai ExecStart=!/usr/sbin/chronyd $DAEMON_OPTS
+// dari /etc/default/chrony (DAEMON_OPTS="-F 1") serta driftfile bawaan /var/lib/chrony/chrony.drift.
 export function compileChronyConfig(payload) {
   const servers = Array.isArray(payload?.ntpServers) && payload.ntpServers.length > 0
     ? payload.ntpServers

@@ -16,6 +16,11 @@ on:
         required: false
         default: false
         type: boolean
+      diag_chrony:
+        description: "Inject optional chrony static/runtime diagnostic dump (dev-only)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -86,6 +91,8 @@ jobs:
 
       - name: Build dev/unsigned mkosi image (Debian trixie)
         if: inputs.mode == 'build-and-smoke'
+        env:
+          DIAG_CHRONY: ${{ inputs.diag_chrony }}
         run: |
           # Dev-only unsigned build on ubuntu-latest: NOT for production.
           # Production Linux 7.3 LTS + offline HSM/KMS signing stays in release-mkosi.yml.
@@ -107,10 +114,11 @@ jobs:
           # Production mkosi.repart/70-state.conf remains untouched (TPM2 enrollment belongs at first boot on target hardware).
           sed -i '/^Encrypt=/d' "${MKOSI_CTX}/mkosi.repart/70-state.conf"
 
-          # Dev-CI-only runtime diagnostic unit (NOT in production mkosi.extra/).
-          # Prints exact chrony/failed-unit state to /dev/console (bypasses journald max_level_console=err).
-          mkdir -p "${MKOSI_CTX}/mkosi.extra/usr/local/libexec"
-          cat > "${MKOSI_CTX}/mkosi.extra/usr/local/libexec/minedge-ci-chrony-diag.sh" <<'EOF'
+          # Optional dev-CI-only runtime diagnostic unit (NOT in production mkosi.extra/).
+          # Enabled only when workflow_dispatch input diag_chrony=true; writes directly to /dev/ttyS0.
+          if [ "${DIAG_CHRONY}" = "true" ]; then
+            mkdir -p "${MKOSI_CTX}/mkosi.extra/usr/local/libexec"
+            cat > "${MKOSI_CTX}/mkosi.extra/usr/local/libexec/minedge-ci-chrony-diag.sh" <<'EOF'
           #!/bin/sh
           echo "=== [CI-DIAG] chrony runtime start ==="
           echo "--- list-unit-files *chrony* ---"
@@ -133,8 +141,8 @@ jobs:
           journalctl -b -t chronyd -u chrony.service -u chronyd-restricted.service --no-pager -n 40 || true
           echo "=== [CI-DIAG] chrony runtime end ==="
           EOF
-          chmod 0755 "${MKOSI_CTX}/mkosi.extra/usr/local/libexec/minedge-ci-chrony-diag.sh"
-          cat > "${MKOSI_CTX}/mkosi.extra/etc/systemd/system/minedge-ci-chrony-diag.service" <<'EOF'
+            chmod 0755 "${MKOSI_CTX}/mkosi.extra/usr/local/libexec/minedge-ci-chrony-diag.sh"
+            cat > "${MKOSI_CTX}/mkosi.extra/etc/systemd/system/minedge-ci-chrony-diag.service" <<'EOF'
           [Unit]
           Description=MinEdge Dev CI Chrony & Unit Status Diagnostic (dev-only)
           After=chrony.service unbound.service network.target
@@ -142,16 +150,18 @@ jobs:
           [Service]
           Type=oneshot
           TimeoutStartSec=20
-          StandardOutput=console
-          StandardError=console
+          StandardOutput=tty
+          StandardError=tty
+          TTYPath=/dev/ttyS0
           ExecStart=/usr/local/libexec/minedge-ci-chrony-diag.sh
 
           [Install]
           WantedBy=multi-user.target
           EOF
-          mkdir -p "${MKOSI_CTX}/mkosi.extra/etc/systemd/system/multi-user.target.wants"
-          ln -sf ../minedge-ci-chrony-diag.service \
-            "${MKOSI_CTX}/mkosi.extra/etc/systemd/system/multi-user.target.wants/minedge-ci-chrony-diag.service"
+            mkdir -p "${MKOSI_CTX}/mkosi.extra/etc/systemd/system/multi-user.target.wants"
+            ln -sf ../minedge-ci-chrony-diag.service \
+              "${MKOSI_CTX}/mkosi.extra/etc/systemd/system/multi-user.target.wants/minedge-ci-chrony-diag.service"
+          fi
 
           OUT_ABS="$(pwd)/build/out"
           sudo mkosi \
@@ -191,7 +201,7 @@ jobs:
           fi
 
       - name: Inspect chrony unit and config files in built EROFS rootfs (read-only)
-        if: inputs.mode == 'build-and-smoke'
+        if: inputs.mode == 'build-and-smoke' && inputs.diag_chrony == true
         run: |
           REPORT="build/out/chrony-inspect.txt"
           MNT="$(mktemp -d /tmp/minedge-rootfs-ro.XXXXXX)"
@@ -230,6 +240,8 @@ jobs:
 
       - name: Run bounded QEMU/OVMF serial boot smoke test
         if: inputs.mode == 'build-and-smoke'
+        env:
+          DIAG_CHRONY: ${{ inputs.diag_chrony }}
         run: |
           SERIAL_LOG="build/out/qemu-serial.log"
           if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
@@ -254,8 +266,10 @@ jobs:
           grep -F "FAILED" "${SERIAL_LOG}" | sort -u || echo "No FAILED units detected."
           echo "=== Unbound & Chrony boot diagnostics ==="
           grep -Ei "minedge-unbound-state-init|var-lib-unbound|unbound\[|chronyd\[" "${SERIAL_LOG}" | head -n 40 || echo "No Unbound/Chrony diagnostics found."
-          echo "=== [CI-DIAG] chrony runtime dump ==="
-          awk '/=== \[CI-DIAG\] chrony runtime start ===/{flag=1} flag; /=== \[CI-DIAG\] chrony runtime end ===/{flag=0}' "${SERIAL_LOG}" || true
+          if [ "${DIAG_CHRONY}" = "true" ]; then
+            echo "=== [CI-DIAG] chrony runtime dump ==="
+            awk '/=== \[CI-DIAG\] chrony runtime start ===/{flag=1} flag; /=== \[CI-DIAG\] chrony runtime end ===/{flag=0}' "${SERIAL_LOG}" || true
+          fi
           if grep -Eq "No bootable option or device was found" "${SERIAL_LOG}"; then
             echo "Error: OVMF gagal menemukan/memuat bootloader EFI di image disk." >&2
             exit 1
