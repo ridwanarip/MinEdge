@@ -128,7 +128,6 @@ if [[ "${VERIFY}" -eq 1 && "${DRY_RUN}" -eq 0 ]]; then
     "etc/systemd/system/var-lib-unbound.mount"
     "etc/systemd/system/minedge-unbound-state-init.service"
     "etc/systemd/system/unbound.service.d/10-minedge.conf"
-    "etc/systemd/system/chrony.service.d/10-minedge.conf"
     "etc/systemd/system/minedge-healthcheck.service"
     "etc/systemd/system/minedge-orchestrator.service"
     "etc/sysupdate.d/10-minedge-root.transfer"
