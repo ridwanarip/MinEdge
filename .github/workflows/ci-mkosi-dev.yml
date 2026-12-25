@@ -126,8 +126,10 @@ jobs:
           if [ -n "${DEV_ROOT_PW}" ]; then
             echo "::add-mask::${DEV_ROOT_PW}"
             PW_HASH="$(printf '%s' "${DEV_ROOT_PW}" | openssl passwd -6 -stdin)"
-            umask 077
-            printf 'hashed:%s\n' "${PW_HASH}" > "${MKOSI_CTX}/mkosi.rootpw"
+            (
+              umask 077
+              printf 'hashed:%s\n' "${PW_HASH}" > "${MKOSI_CTX}/mkosi.rootpw"
+            )
             chmod 0600 "${MKOSI_CTX}/mkosi.rootpw"
             echo "[ci-mkosi-dev] Root password (hashed SHA-512) dikonfigurasi via mkosi.rootpw (tanpa autologin)."
           else
@@ -198,6 +200,7 @@ jobs:
             --image-version="0.0.0-ci.${GITHUB_RUN_NUMBER}" \
             build
 
+          sudo chown -R "$(id -u):$(id -g)" build/out
           ls -lh build/out/
 
       - name: Decompress dev image and inspect GPT/UKI layout
@@ -283,7 +286,12 @@ jobs:
           echo "=== QEMU serial tail ==="
           tail -n 120 "${SERIAL_LOG}" || true
           echo "=== FAILED units summary ==="
-          grep -F "FAILED" "${SERIAL_LOG}" | sort -u || echo "No FAILED units detected."
+          FAILED_LINES="$(grep -F "FAILED" "${SERIAL_LOG}" | sort -u || true)"
+          if [ -n "${FAILED_LINES}" ]; then
+            printf '%s\n' "${FAILED_LINES}"
+          else
+            echo "No FAILED units detected."
+          fi
           echo "=== Unbound & Chrony boot diagnostics ==="
           grep -Ei "minedge-unbound-state-init|var-lib-unbound|unbound\[|chronyd\[" "${SERIAL_LOG}" | head -n 40 || echo "No Unbound/Chrony diagnostics found."
           if [ "${DIAG_CHRONY}" = "true" ]; then

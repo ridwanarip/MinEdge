@@ -43,6 +43,7 @@ jobs:
             orchestrator/orchestrator.mjs \
             orchestrator/lib/adapters.mjs \
             orchestrator/lib/deploy.mjs \
+            orchestrator/lib/sysrepo-bridge.mjs \
             orchestrator/lib/transaction.mjs \
             ebpf/lib/compiler.mjs; do
             node --check "$f"
