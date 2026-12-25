@@ -123,7 +123,7 @@ jobs:
           echo "--- list-units --all *chrony* ---"
           systemctl --no-pager --all list-units '*chrony*' || true
           echo "--- is-enabled / is-active ---"
-          for u in chrony.service chronyd-restricted.service chrony-wait.service unbound.service; do
+          for u in chrony.service chronyd-restricted.service chrony-wait.service timemaster.service unbound.service; do
             echo "$u: enabled=$(systemctl is-enabled "$u" 2>&1 || true) active=$(systemctl is-active "$u" 2>&1 || true)"
           done
           echo "--- systemctl status chrony.service ---"

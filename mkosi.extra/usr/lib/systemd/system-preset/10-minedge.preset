@@ -17,6 +17,9 @@ enable minedge-healthcheck.service
 # Aktifkan minedge-orchestrator.service setelah binding daemon sysrepo terpasang.
 disable unbound-resolvconf.service
 disable chronyd-restricted.service
+disable timemaster.service
+disable ptp4l.service
+disable phc2sys.service
 disable minedge-orchestrator.service
 disable netopeer2-server.service
 disable kea-dhcp4-server.service
