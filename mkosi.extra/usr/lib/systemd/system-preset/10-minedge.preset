@@ -25,4 +25,7 @@ disable keepalived.service
 disable strongswan-starter.service
 disable accel-ppp.service
 disable freeradius.service
+disable nfacctd.service
+disable uacctd.service
+disable sfacctd.service
 disable minedge-tpm2-enroll.service
