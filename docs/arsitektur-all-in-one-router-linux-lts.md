@@ -239,10 +239,12 @@ Untuk mencegah *config drift* antar antarmuka manajemen, seluruh perubahan konfi
 
 ## 10. Peta Jalan Implementasi
 
-1. **Fase 1 — OS, `mkosi` & Keamanan Dasar:** kunci **Linux 7.3 LTS** (aktifkan CAS, `sched_ext` *cgroup*, Landlock UDP, AppArmor terkompresi, Intel FRED), susun konfigurasi `mkosi` (UKI, `dm-verity`, UEFI Secure Boot/TPM 2.0), update A/B + `systemd-bless-boot`, *hardware watchdog*, `ttyS0`, `kdump`, serta generasi SBOM (`Syft`/`Trivy`) di CI/CD.
-2. **Fase 2 — *Data Plane*, Routing & HA:** aktifkan `nftables` + *flowtable* + zona/GeoIP, *signed* XDP filter, `tc` HTB/FQ-CoDel/`sch_cake`/L4S AccECN, FRR (BGP/OSPF/IS-IS/EVPN/RPKI/BFD), `keepalived`/`conntrackd`, LACP, VLAN/QinQ/VXLAN, dan NAT64.
-3. **Fase 3 — Layanan *All-in-One*:** integrasikan WireGuard/StrongSwan, Kea DHCP, Unbound (DoT/DoH/DoQ + RPZ), `accel-ppp`/FreeRADIUS/Hotspot, `chrony`, DDNS, dan opsi Suricata/`nDPI` pada *core* terisolasi.
-4. **Fase 4 — Orkestrasi, *Observability* & Validasi:** integrasikan *single source of truth* YANG/`sysrepo` + *adapter*, `netopeer2`, gNMI, Web UI/CLI + MFA/OIDC, IPFIX/sFlow, syslog TLS, diagnostik, lalu verifikasi **RFC 2544 / RFC 9004** (TRex + PHC PTP), **Flent**, uji *failover*/A/B *rollback*, dan audit **ETSI EN 303 645 / NISTIR 8425A / EU CRA**.
+> *Pelacak progres rinci per komponen dan log capaian tersedia di `docs/05-status-implementasi.md`.*
+
+1. **Fase 1 — OS, `mkosi` & Keamanan Dasar** *(Artefak & CI Siap — menunggu build image Linux 7.3 LTS)*: kunci **Linux 7.3 LTS** (aktifkan CAS, `sched_ext` *cgroup*, Landlock UDP, AppArmor terkompresi, Intel FRED), susun konfigurasi `mkosi` (UKI, `dm-verity`, UEFI Secure Boot/TPM 2.0), update A/B + `systemd-bless-boot`, *hardware watchdog*, `ttyS0`, `kdump`, serta generasi SBOM (`Syft`/`Trivy`) di CI/CD.
+2. **Fase 2 — *Data Plane*, Routing & HA** *(Prototipe Kompilator & Skema YANG Selesai)*: aktifkan `nftables` + *flowtable* + zona/GeoIP, *signed* XDP filter, `tc` HTB/FQ-CoDel/`sch_cake`/L4S AccECN, FRR (BGP/OSPF/IS-IS/EVPN/RPKI/BFD), `keepalived`/`conntrackd`, LACP, VLAN/QinQ/VXLAN, dan NAT64.
+3. **Fase 3 — Layanan *All-in-One*** *(Skema YANG & Kompilator Awal `svcd` Selesai)*: integrasikan WireGuard/StrongSwan, Kea DHCP, Unbound (DoT/DoH/DoQ + RPZ), `accel-ppp`/FreeRADIUS/Hotspot, `chrony`, DDNS, dan opsi Suricata/`nDPI` pada *core* terisolasi.
+4. **Fase 4 — Orkestrasi, *Observability* & Validasi** *(Kontrak, Prototipe `obs` & Lab Harness Siap — menunggu uji lab)*: integrasikan *single source of truth* YANG/`sysrepo` + *adapter*, `netopeer2`, gNMI, Web UI/CLI + MFA/OIDC, IPFIX/sFlow, syslog TLS, diagnostik, lalu verifikasi **RFC 2544 / RFC 9004** (TRex + PHC PTP), **Flent**, uji *failover*/A/B *rollback*, dan audit **ETSI EN 303 645 / NISTIR 8425A / EU CRA**.
 
 ---
 

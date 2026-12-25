@@ -17,7 +17,8 @@ Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan 
 │   ├── arsitektur-all-in-one-router-linux-lts.md
 │   ├── 02-spesifikasi-mkosi-partisi-ab.md
 │   ├── 03-kontrak-yang-sysrepo-adapter.md
-│   └── 04-rencana-uji-dan-kepatuhan.md
+│   ├── 04-rencana-uji-dan-kepatuhan.md
+│   └── 05-status-implementasi.md
 ├── configs/
 │   ├── mkosi.conf · kernel-7.3-minedge.config
 │   └── nftables-baseline.conf · sysctl-router.conf
@@ -56,6 +57,7 @@ Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan 
 | [Spesifikasi `mkosi`, UKI & Partisi A/B](docs/02-spesifikasi-mkosi-partisi-ab.md) | Tata letak partisi GPT dual-slot (`ESP`, `ROOT_A/B`, `VERITY_A/B`, `VERITY_SIG_A/B`, `STATE`, `LOG_CRASH`), alur *boot-counting* (`systemd-bless-boot`), parameter kernel `cmdline`, pembaruan atomik, *factory reset*, dan *installer* ISO/USB/iPXE. |
 | [Kontrak YANG, `sysrepo` & *Adapter*](docs/03-kontrak-yang-sysrepo-adapter.md) | Desain *Single Source of Truth* (`candidate` → `running` → `startup`), *confirmed rollback*, model OpenConfig & `minedge-*.yang`, kontrak 6 *adapter* layanan dengan urutan prioritas, dan RBAC. |
 | [Rencana Uji & Checklist Kepatuhan](docs/04-rencana-uji-dan-kepatuhan.md) | Metodologi uji performa RFC 2544/9004 (TRex + IEEE 1588 PTP), uji *bufferbloat* Flent RRUL, ketahanan failover/A/B/`kdump`, serta *checklist* EU CRA, ETSI EN 303 645, NISTIR 8425A, dan RFC 7084/6092. |
+| [Status Implementasi & Log Progres](docs/05-status-implementasi.md) | Matriks status per fase dan komponen: membedakan artefak yang sudah teruji di CI vs pekerjaan runtime/lab Linux 7.3 LTS yang tersisa. |
 
 ---
 
@@ -108,6 +110,7 @@ Akses melalui `http://localhost:3000`:
 - `/?doc=mkosi` — Spesifikasi `mkosi`, UKI & Partisi A/B
 - `/?doc=yang` — Kontrak YANG, `sysrepo` & *Adapter*
 - `/?doc=testing` — Rencana Uji & Kepatuhan
+- `/?doc=status` — Status Implementasi & Log Progres
 - `/raw?doc=<id>` — Unduh/lihat Markdown mentah
 - `/config?name=<file>` — Lihat template konfigurasi, skema YANG, unit `systemd`, skrip, atau CI workflow
 - `/health` — Endpoint pemeriksaan status sederhana

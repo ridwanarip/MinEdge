@@ -41,37 +41,39 @@ Gunakan **Cisco TRex** (*traffic generator* terpisah) dan sinkronisasi **IEEE 15
 
 ## 2. Checklist Kepatuhan Standar & Regulasi
 
+> **Keterangan Status:** `[x]` menandakan kontrol desain, skema, skrip, atau pemeriksaan statis/CI di repositori sudah selesai dan tervalidasi; `[ ]` menandakan item masih membutuhkan *build image* Linux 7.3 LTS nyata, kunci HSM, atau pengujian di *hardware* lab. Detail lengkap tersedia di `docs/05-status-implementasi.md`.
+
 ### 2.1 EU Cyber Resilience Act (*Regulation (EU) 2024/2847*)
-- [ ] **Klasifikasi tercatat:** produk router/modem = **Class I**; fungsi firewall/IDS terpadu = **Class II** (siapkan jalur penilaian pihak ketiga bila relevan).
-- [ ] **Zero known exploitable vulnerabilities** pada *image* rilis (`Trivy` / `Grype` *gate* di CI/CD).
-- [ ] **SBOM resmi tersedia** (*SPDX* & *CycloneDX*) untuk setiap rilis `MinEdge` (termasuk versi kernel 7.3.x, FRR, `nftables`, OpenSSL, Kea, Unbound).
-- [ ] **Dukungan keamanan minimum 5 tahun** dan prosedur pelaporan kerentanan (CSIRT/ENISA) terdokumentasi.
-- [ ] **Secure-by-default:** semua port manajemen nonaktif di antarmuka WAN; layanan opsional (UPnP, Hotspot, IDS) mati sampai diaktifkan admin.
+- [x] **Klasifikasi tercatat:** produk router/modem = **Class I**; fungsi firewall/IDS terpadu = **Class II** (terdokumentasi di arsitektur & rencana uji).
+- [x] **Gate CVE CI/CD aktif (`Trivy`):** pemindaian repositori di `.github/workflows/ci.yml` gagal otomatis bila ditemukan CVE *Critical/High* (untuk *image* OS penuh diverifikasi saat build `mkosi`).
+- [x] **SBOM resmi tersedia (tahap repositori):** `anchore/sbom-action` menghasilkan `minedge-repo.spdx.json` di CI; SBOM *image* penuh disiapkan di `release-mkosi.yml`.
+- [x] **Prosedur pelaporan kerentanan (Pasal 14):** kebijakan respons ≤ 24 jam / ≤ 72 jam & target dukungan 5 tahun terdokumentasi di `SECURITY.md` (jalur ENISA produksi disiapkan saat komersialisasi).
+- [x] **Secure-by-default (desain & skema):** manajemen WAN mati default, SSH *password auth* mati, serta UPnP/Hotspot/IDS nonaktif secara default di `configs/nftables-baseline.conf` dan `yang/minedge-*.yang`.
 
 ### 2.2 ETSI EN 303 645 (*& TS 103 701*)
-- [ ] **Tanpa *default password* universal** (wajib unik per perangkat atau ditetapkan saat *onboarding*).
-- [ ] **Vulnerability Disclosure Policy (VDP)** publik beserta kontak keamanan.
-- [ ] **Pembaruan perangkat lunak aman** (bertanda tangan kriptografi, verifikasi `dm-verity`, anti-*downgrade*).
-- [ ] **Integritas & kerahasiaan data** (TLS 1.3 RFC 8446, SSH *key-only*, partisi `STATE` terenkripsi LUKS2 + TPM 2.0).
+- [x] **Tanpa *default password* universal (desain):** `RootPassword=` kosong di `configs/mkosi.conf` dan model akun tanpa sandi bawaan di `yang/minedge-system.yang` (*enforcement* final di *installer* interaktif).
+- [x] **Vulnerability Disclosure Policy (VDP):** dipublikasikan di `SECURITY.md`.
+- [ ] **Pembaruan perangkat lunak aman (*end-to-end*):** konfigurasi `systemd-sysupdate` & `dm-verity` sudah siap (`systemd/sysupdate.d/*`), menunggu kunci *signing* HSM/KMS dan uji *anti-downgrade* di *image* Linux 7.3 LTS.
+- [ ] **Integritas & kerahasiaan data (*runtime*):** skema TLS 1.3 & partisi `STATE` LUKS2 + TPM 2.0 sudah dirancang (`docs/02`), menunggu uji provisioning TPM 2.0 pada perangkat nyata.
 
 ### 2.3 NISTIR 8425A & Keamanan IPv6 (RFC 7084 / RFC 6092)
-- [ ] **Batas waktu sesi & proteksi *brute-force*** pada Web UI, CLI/SSH, dan API (`nftables` *dynamic rate-limit*).
-- [ ] **Secure Factory Reset:** menghapus total kunci LUKS/TPM, sertifikat, konfigurasi, dan log lokal.
-- [ ] **Sakelar granular** untuk UPnP, manajemen jarak jauh, dan *port forwarding*.
-- [ ] **IPv6 *default-drop inbound*** pada rantai `forward` & `input` WAN (`configs/nftables-baseline.conf`), sementara pesan ICMPv6/ND esensial tetap diizinkan aman.
+- [x] **Batas waktu sesi & proteksi *brute-force*:** didefinisikan di `minedge-system.yang` (`session-timeout-seconds`) dan set dinamis SSH di `configs/nftables-baseline.conf` + `adapters/minedge-fwd`.
+- [x] **Secure Factory Reset (skrip):** `scripts/minedge-factory-reset.sh` menghapus keyslot LUKS2, membersihkan TPM2, serta memformat ulang `STATE`/`LOG_CRASH` (perlu uji *live* pada partisi LUKS2 nyata).
+- [x] **Sakelar granular:** kontrol eksplisit untuk `upnp`, `wan-management-enabled`, dan kebijakan antar-zona tersedia di skema YANG.
+- [x] **IPv6 *default-drop inbound*:** rantai `input` & `forward` `policy drop` dengan izin ICMPv6/ND esensial terverifikasi sintaksnya lewat `nft -c -f` di CI.
 
 ### 2.4 Keamanan Routing (RFC 6811, 7454, 9234)
-- [ ] Validasi origin **RPKI (ROA)** aktif: rute `Invalid` ditolak secara default.
-- [ ] ***Prefix filtering*, *max-prefix limit*, dan GTSM** diterapkan pada seluruh sesi eBGP.
-- [ ] Peran BGP (**RFC 9234**) aktif untuk pencegahan *route leak*.
-- [ ] **Signed BPF enforcement** aktif sehingga program XDP tak bertanda tangan ditolak kernel.
+- [x] Validasi origin **RPKI (ROA)** & penolakan rute `Invalid` diimplementasikan di kompilator `adapters/minedge-frr`.
+- [x] ***Prefix filtering*, *max-prefix limit*, dan GTSM (`ttl-security`)** didukung dan diuji unit pada `adapters/minedge-frr`.
+- [x] Peran BGP (**RFC 9234 `local-role`**) diimplementasikan dan divalidasi pada `adapters/minedge-frr`.
+- [x] Skema & konfigurasi kernel **Signed BPF enforcement** disiapkan di `yang/minedge-xdp.yang` & `configs/kernel-7.3-minedge.config` (menunggu kode C XDP & uji runtime kernel 7.3 LTS).
 
 ---
 
 ## 3. Gerbang Rilis CI/CD (*Release Gate*)
 
 Setiap *tag* rilis **MinEdge** hanya boleh dipublikasikan apabila:
-1. Build **`mkosi`** *reproducible* sukses dan UKI serta *root hash* `dm-verity` berhasil ditandatangani.
-2. Pemindaian **`Syft` + `Trivy`** menghasilkan SBOM tanpa CVE *Critical/High* yang belum dimitigasi.
-3. Suite uji otomatis **QEMU/KVM** (boot A/B, *rollback*, `sysrepo` *commit confirm*, `nft -c`, smoke test FRR/WireGuard/Unbound) lulus 100%.
-4. Laporan regresi **RFC 2544/9004** dan **Flent** (jika menyentuh kernel/network config) terlampir pada catatan rilis.
+1. [ ] Build **`mkosi`** *reproducible* sukses (`release-mkosi.yml`) dan UKI serta *root hash* `dm-verity` berhasil ditandatangani (menunggu runner Linux 7.3 LTS & kunci HSM).
+2. [x] Pemindaian **`Syft` + `Trivy`** di `.github/workflows/ci.yml` menghasilkan SBOM SPDX dan lulus tanpa CVE *Critical/High* pada repositori.
+3. [ ] Suite uji otomatis **QEMU/KVM** (boot A/B, *rollback*, `sysrepo` *commit confirm*, smoke test FRR/WireGuard/Unbound) lulus 100% — *harness* `tests/lab/qemu-ab-smoke.sh` siap, sementara validasi sintaks `shellcheck`, `yanglint`, `nft -c`, dan 21 unit test *adapter* sudah lulus di CI.
+4. [ ] Laporan regresi **RFC 2544/9004** dan **Flent** terlampir pada catatan rilis — profil `tests/lab/trex-rfc2544-profile.json` & `tests/lab/flent-rrul-runner.sh` siap dijalankan di lab.

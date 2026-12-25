@@ -39,6 +39,14 @@ const DOCS = [
     kicker: 'Validasi & Standar',
   },
   {
+    id: 'status',
+    label: 'Status Implementasi',
+    short: 'Status',
+    relPath: 'docs/05-status-implementasi.md',
+    fileName: '05-status-implementasi.md',
+    kicker: 'Progres & Log',
+  },
+  {
     id: 'overview',
     label: 'README Repositori',
     short: 'Ringkasan',
@@ -354,13 +362,22 @@ function parseMarkdown(md) {
         break;
       }
 
+      const renderListItemText = (rawText) => {
+        const taskMatch = rawText.match(/^\[( |x|X)\]\s+(.+)$/);
+        if (taskMatch) {
+          const checked = taskMatch[1].toLowerCase() === 'x' ? ' checked' : '';
+          return `<label class="task-item"><input type="checkbox" disabled${checked} /><span>${renderInline(taskMatch[2])}</span></label>`;
+        }
+        return renderInline(rawText);
+      };
+
       const renderedItems = items
         .map((item) => {
           const sub =
             item.children.length > 0
-              ? `<ul>${item.children.map((c) => `<li>${renderInline(c)}</li>`).join('')}</ul>`
+              ? `<ul>${item.children.map((c) => `<li>${renderListItemText(c)}</li>`).join('')}</ul>`
               : '';
-          return `<li>${renderInline(item.text)}${sub}</li>`;
+          return `<li>${renderListItemText(item.text)}${sub}</li>`;
         })
         .join('');
       html.push(`<${tag}>${renderedItems}</${tag}>`);
@@ -877,6 +894,18 @@ function buildHtmlPage(doc, stats, activeDoc) {
 
     .article li > ul {
       margin: 6px 0 6px 0;
+    }
+
+    .article .task-item {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .article .task-item input[type="checkbox"] {
+      accent-color: var(--accent);
+      transform: translateY(1px);
+      flex-shrink: 0;
     }
 
     .article hr {
