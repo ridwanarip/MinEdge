@@ -1,0 +1,77 @@
+# MinEdge (`MinEdge OS`)
+
+Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan secara murni **Linux 7.3 LTS** (x86_64 UEFI), dikemas sebagai *immutable OS* berbasis **`mkosi`** (**UKI**, **`dm-verity`**, **UEFI Secure Boot**), dengan pembaruan atomik **A/B** dan *Single Source of Truth* melalui **`sysrepo` / YANG 1.1**.
+
+> **Status Repositori:** Dokumentasi arsitektur, spesifikasi turunan, dan template konfigurasi Fase 1 (baseline).
+
+---
+
+## Struktur Repositori
+
+```text
+.
+├── README.md
+├── preview.mjs                                # Server pratinjau dokumen lokal (zero-dependency Node.js)
+├── package.json
+├── docs/
+│   ├── arsitektur-all-in-one-router-linux-lts.md
+│   ├── 02-spesifikasi-mkosi-partisi-ab.md
+│   ├── 03-kontrak-yang-sysrepo-adapter.md
+│   └── 04-rencana-uji-dan-kepatuhan.md
+└── configs/
+    ├── mkosi.conf
+    ├── kernel-7.3-minedge.config
+    ├── nftables-baseline.conf
+    └── sysctl-router.conf
+```
+
+---
+
+## Dokumen Arsitektur & Spesifikasi
+
+| Dokumen | Ringkasan |
+| :--- | :--- |
+| [Arsitektur Utama (`v3.1`)](docs/arsitektur-all-in-one-router-linux-lts.md) | Gambaran menyeluruh MinEdge: target Linux 7.3 LTS, *data plane* & *fast path*, *control plane* all-in-one, keamanan, observabilitas, *toolchain*, spesifikasi *hardware*, perbandingan router industri, dan roadmap 4 fase. |
+| [Spesifikasi `mkosi`, UKI & Partisi A/B](docs/02-spesifikasi-mkosi-partisi-ab.md) | Tata letak partisi GPT dual-slot (`ESP`, `ROOT_A/B`, `VERITY_A/B`, `VERITY_SIG_A/B`, `STATE`, `LOG_CRASH`), alur *boot-counting* (`systemd-bless-boot`), parameter kernel `cmdline`, pembaruan atomik, *factory reset*, dan *installer* ISO/USB/iPXE. |
+| [Kontrak YANG, `sysrepo` & *Adapter*](docs/03-kontrak-yang-sysrepo-adapter.md) | Desain *Single Source of Truth* (`candidate` → `running` → `startup`), *confirmed rollback*, model OpenConfig & `minedge-*.yang`, kontrak 6 *adapter* layanan dengan urutan prioritas, dan RBAC. |
+| [Rencana Uji & Checklist Kepatuhan](docs/04-rencana-uji-dan-kepatuhan.md) | Metodologi uji performa RFC 2544/9004 (TRex + IEEE 1588 PTP), uji *bufferbloat* Flent RRUL, ketahanan failover/A/B/`kdump`, serta *checklist* EU CRA, ETSI EN 303 645, NISTIR 8425A, dan RFC 7084/6092. |
+
+---
+
+## Template Konfigurasi Fase 1
+
+| File | Fungsi |
+| :--- | :--- |
+| [configs/mkosi.conf](configs/mkosi.conf) | Konfigurasi deklaratif **`mkosi`** (x86_64 UEFI, UKI, `dm-verity`, *cmdline* terhardening, dan daftar paket inti MinEdge). |
+| [configs/kernel-7.3-minedge.config](configs/kernel-7.3-minedge.config) | Fragmen Kconfig **Linux 7.3 LTS** (`CONFIG_SCHED_CACHE`, `CONFIG_SCHED_CLASS_EXT`, `XDP`, `nftables` flowtable, `Landlock`, `AppArmor`, `FRED`, `EROFS`, `XFS`, `kdump`, `watchdog`). |
+| [configs/nftables-baseline.conf](configs/nftables-baseline.conf) | Ruleset *firewall* berbasis zona (`wan0`, `lan0`, `dmz0`, `guest0`, `iot0`), kepatuhan IPv6 RFC 7084/6092, proteksi *brute-force* SSH, *software flowtable* (catatan `flags offload` untuk NIC kompatibel), dan NAT IPv4. |
+| [configs/sysctl-router.conf](configs/sysctl-router.conf) | Baseline `sysctl` *forwarding* IPv4/IPv6, `rp_filter=2` untuk Multi-WAN/asimetris, `fq_codel`, catatan AccECN Linux 7.3, kapasitas *conntrack*, dan *hardening* kernel/eBPF. |
+
+---
+
+## Menjalankan Pratinjau Dokumen
+
+Repositori ini menyertakan `preview.mjs` tanpa dependensi eksternal (`node:http`, `node:fs`, `node:path`) untuk membaca seluruh dokumen dan template konfigurasi di peramban:
+
+```bash
+node preview.mjs
+```
+
+Akses melalui `http://localhost:3000`:
+- `/` — Arsitektur Utama **MinEdge**
+- `/?doc=overview` — Halaman `README.md` ini
+- `/?doc=mkosi` — Spesifikasi `mkosi`, UKI & Partisi A/B
+- `/?doc=yang` — Kontrak YANG, `sysrepo` & *Adapter*
+- `/?doc=testing` — Rencana Uji & Kepatuhan
+- `/raw?doc=<id>` — Unduh/lihat Markdown mentah
+- `/config?name=<file>` — Lihat template konfigurasi mentah dari `configs/`
+- `/health` — Endpoint pemeriksaan status sederhana
+
+---
+
+## Standar & Pilar Utama
+
+- **Kernel:** Murni **Linux 7.3 LTS** (AccECN *default*, Cache-Aware Scheduling, `sched_ext` cgroup sub-schedulers, Landlock UNIX/UDP, AppArmor *compressed policy*, XFS *self-healing*, OverlayFS id-mapped mounts).
+- **Packaging & Integritas:** `mkosi` · UKI · EROFS/SquashFS + `dm-verity` · UEFI Secure Boot + TPM 2.0 · A/B *auto-rollback* (`systemd-bless-boot`).
+- **Manajemen Terpusat:** `sysrepo` · YANG 1.1 / OpenConfig · NETCONF / RESTCONF / gNMI.
+- **Kepatuhan & Validasi:** EU CRA (2024/2847) · ETSI EN 303 645 · NISTIR 8425A · RFC 7084/6092 · RPKI / RFC 9234 · RFC 2544/9004.

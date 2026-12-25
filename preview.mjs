@@ -5,7 +5,60 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DOC_PATH = path.join(__dirname, 'docs', 'arsitektur-all-in-one-router-linux-lts.md');
+const DOCS = [
+  {
+    id: 'architecture',
+    label: 'Arsitektur Utama',
+    short: 'Arsitektur',
+    relPath: 'docs/arsitektur-all-in-one-router-linux-lts.md',
+    fileName: 'arsitektur-all-in-one-router-linux-lts.md',
+    kicker: 'Dokumen Utama',
+  },
+  {
+    id: 'mkosi',
+    label: 'mkosi, UKI & Partisi A/B',
+    short: 'mkosi & A/B',
+    relPath: 'docs/02-spesifikasi-mkosi-partisi-ab.md',
+    fileName: '02-spesifikasi-mkosi-partisi-ab.md',
+    kicker: 'Spesifikasi Teknis',
+  },
+  {
+    id: 'yang',
+    label: 'YANG, sysrepo & Adapter',
+    short: 'YANG & sysrepo',
+    relPath: 'docs/03-kontrak-yang-sysrepo-adapter.md',
+    fileName: '03-kontrak-yang-sysrepo-adapter.md',
+    kicker: 'Kontrak Antarmuka',
+  },
+  {
+    id: 'testing',
+    label: 'Rencana Uji & Kepatuhan',
+    short: 'Uji & Kepatuhan',
+    relPath: 'docs/04-rencana-uji-dan-kepatuhan.md',
+    fileName: '04-rencana-uji-dan-kepatuhan.md',
+    kicker: 'Validasi & Standar',
+  },
+  {
+    id: 'overview',
+    label: 'README Repositori',
+    short: 'Ringkasan',
+    relPath: 'README.md',
+    fileName: 'README.md',
+    kicker: 'Ringkasan Proyek',
+  },
+];
+
+const CONFIGS = [
+  { name: 'mkosi.conf', relPath: 'configs/mkosi.conf' },
+  { name: 'kernel-7.3-minedge.config', relPath: 'configs/kernel-7.3-minedge.config' },
+  { name: 'nftables-baseline.conf', relPath: 'configs/nftables-baseline.conf' },
+  { name: 'sysctl-router.conf', relPath: 'configs/sysctl-router.conf' },
+];
+
+const DOC_MAP = new Map(DOCS.map((d) => [d.id, d]));
+const DOC_BY_PATH = new Map(DOCS.map((d) => [d.relPath, d]));
+const CONFIG_BY_NAME = new Map(CONFIGS.map((c) => [c.name, c]));
+const CONFIG_BY_PATH = new Map(CONFIGS.map((c) => [c.relPath, c]));
 const PORT = Number(process.env.PORT) || 3000;
 
 function escapeHtml(str) {
@@ -28,7 +81,23 @@ function slugify(text) {
 
 function safeUrl(rawUrl) {
   const url = rawUrl.trim();
-  if (url.startsWith('https://') || url.startsWith('http://') || url.startsWith('#')) {
+  const normalized = url.replace(/^\.\//, '');
+  if (DOC_BY_PATH.has(normalized)) {
+    const targetDoc = DOC_BY_PATH.get(normalized);
+    return targetDoc.id === 'architecture' ? '/' : `/?doc=${encodeURIComponent(targetDoc.id)}`;
+  }
+  if (CONFIG_BY_PATH.has(normalized)) {
+    const targetCfg = CONFIG_BY_PATH.get(normalized);
+    return `/config?name=${encodeURIComponent(targetCfg.name)}`;
+  }
+  if (
+    url.startsWith('https://') ||
+    url.startsWith('http://') ||
+    url.startsWith('#') ||
+    url.startsWith('/?doc=') ||
+    url.startsWith('/raw?doc=') ||
+    url.startsWith('/config?name=')
+  ) {
     return escapeHtml(url);
   }
   return '#';
@@ -313,7 +382,7 @@ function parseMarkdown(md) {
   return { title, html: html.join('\n'), toc };
 }
 
-function buildHtmlPage(doc, stats) {
+function buildHtmlPage(doc, stats, activeDoc) {
   const tocItems = doc.toc
     .map((item) => {
       const cls = item.level === 3 ? 'toc-link toc-sub' : 'toc-link';
@@ -321,21 +390,42 @@ function buildHtmlPage(doc, stats) {
     })
     .join('\n');
 
-  const navTargets = [
-    { label: 'Kernel', match: '2-target' },
-    { label: 'Data Plane', match: '4-data-plane' },
-    { label: 'Toolchain', match: '8-toolchain' },
-    { label: 'Perbandingan', match: '9-perbandingan' },
-    { label: 'Referensi', match: '11-daftar-referensi' },
-  ];
+  const docListItems = DOCS.map((entry) => {
+    const href = entry.id === 'architecture' ? '/' : `/?doc=${encodeURIComponent(entry.id)}`;
+    const activeCls = entry.id === activeDoc.id ? ' side-nav-link active' : ' side-nav-link';
+    return `<a class="${activeCls.trim()}" href="${href}">${escapeHtml(entry.label)}</a>`;
+  }).join('\n');
 
-  const topNavLinks = navTargets
-    .map((t) => {
-      const found = doc.toc.find((item) => item.id.includes(t.match));
-      const href = found ? `#${found.id}` : '#top';
-      return `<a href="${href}" class="top-nav-link">${escapeHtml(t.label)}</a>`;
-    })
-    .join('');
+  const configListItems = CONFIGS.map((cfg) => {
+    const href = `/config?name=${encodeURIComponent(cfg.name)}`;
+    return `<a class="side-nav-link side-nav-mono" href="${href}" target="_blank" rel="noopener noreferrer">${escapeHtml(cfg.name)}</a>`;
+  }).join('\n');
+
+  let topNavLinks = '';
+  if (activeDoc.id === 'architecture') {
+    const navTargets = [
+      { label: 'Kernel', match: '2-target' },
+      { label: 'Data Plane', match: '4-data-plane' },
+      { label: 'Toolchain', match: '8-toolchain' },
+      { label: 'Perbandingan', match: '9-perbandingan' },
+      { label: 'Referensi', match: '11-daftar-referensi' },
+    ];
+    topNavLinks = navTargets
+      .map((t) => {
+        const found = doc.toc.find((item) => item.id.includes(t.match));
+        const href = found ? `#${found.id}` : '#top';
+        return `<a href="${href}" class="top-nav-link">${escapeHtml(t.label)}</a>`;
+      })
+      .join('');
+  } else {
+    topNavLinks = DOCS.map((entry) => {
+      const href = entry.id === 'architecture' ? '/' : `/?doc=${encodeURIComponent(entry.id)}`;
+      const activeCls = entry.id === activeDoc.id ? 'top-nav-link active' : 'top-nav-link';
+      return `<a href="${href}" class="${activeCls}">${escapeHtml(entry.short)}</a>`;
+    }).join('');
+  }
+
+  const rawHref = `/raw?doc=${encodeURIComponent(activeDoc.id)}`;
 
   return `<!doctype html>
 <html lang="id">
@@ -469,7 +559,8 @@ function buildHtmlPage(doc, stats) {
       transition: color 150ms ease, border-color 150ms ease;
     }
 
-    .top-nav-link:hover {
+    .top-nav-link:hover,
+    .top-nav-link.active {
       color: var(--text);
       border-bottom-color: var(--accent);
     }
@@ -616,6 +707,50 @@ function buildHtmlPage(doc, stats) {
       font-size: 12px;
       color: var(--text-muted);
       padding: 8px;
+    }
+
+    .side-section {
+      margin-bottom: 18px;
+    }
+
+    .side-section-configs {
+      margin-top: 18px;
+      margin-bottom: 0;
+    }
+
+    .side-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }
+
+    .side-nav-link {
+      display: block;
+      padding: 5px 8px;
+      font-size: 12.5px;
+      line-height: 1.4;
+      color: var(--text-secondary);
+      text-decoration: none;
+      border-radius: 5px;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .side-nav-link:hover {
+      background-color: var(--surface-subtle);
+      color: var(--text);
+    }
+
+    .side-nav-link.active {
+      background-color: var(--surface-subtle);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .side-nav-mono {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
     }
 
     .file-info {
@@ -980,19 +1115,25 @@ function buildHtmlPage(doc, stats) {
 
   <header class="topbar">
     <div class="topbar-inner">
-      <a href="#top" class="brand">MinEdge</a>
+      <a href="/" class="brand">MinEdge</a>
       <nav class="top-nav" aria-label="Navigasi utama">
         ${topNavLinks}
       </nav>
-      <a href="/raw" class="btn-primary" download="arsitektur-all-in-one-router-linux-lts.md">Unduh .md</a>
+      <a href="${rawHref}" class="btn-primary" download="${escapeHtml(activeDoc.fileName)}">Unduh .md</a>
     </div>
   </header>
 
   <div class="layout">
-    <aside class="sidebar" aria-label="Daftar isi">
+    <aside class="sidebar" aria-label="Daftar dokumen dan isi">
       <div class="sidebar-tools">
         <button type="button" class="tool-btn" id="themeToggle">Mode Gelap</button>
         <button type="button" class="tool-btn" id="printBtn">Cetak PDF</button>
+      </div>
+      <div class="side-section">
+        <p class="toc-heading">Dokumen</p>
+        <nav class="side-nav" aria-label="Pilih dokumen">
+          ${docListItems}
+        </nav>
       </div>
       <input type="search" class="toc-search" id="tocSearch" placeholder="Cari bagian dokumen..." aria-label="Cari bagian dokumen" />
       <p class="toc-heading">Daftar Isi</p>
@@ -1000,17 +1141,23 @@ function buildHtmlPage(doc, stats) {
         ${tocItems}
       </nav>
       <p class="toc-empty" id="tocEmpty">Tidak ada bagian yang cocok.</p>
+      <div class="side-section side-section-configs">
+        <p class="toc-heading">Template Konfigurasi</p>
+        <nav class="side-nav" aria-label="Template konfigurasi Fase 1">
+          ${configListItems}
+        </nav>
+      </div>
       <div class="file-info">
-        docs/arsitektur-all-in-one-router-linux-lts.md<br />
+        ${escapeHtml(activeDoc.relPath)}<br />
         ${stats.words.toLocaleString('id-ID')} kata · Estimasi baca ${stats.readMinutes} menit
       </div>
     </aside>
 
     <main class="article-shell">
       <div class="kicker-row">
-        <span>Dokumen Referensi</span>
+        <span>${escapeHtml(activeDoc.kicker)}</span>
         <span aria-hidden="true">·</span>
-        <span>Standar Industri 2026</span>
+        <span>MinEdge OS (Linux 7.3 LTS)</span>
         <span aria-hidden="true">·</span>
         <span>Diperbarui ${escapeHtml(stats.updated)}</span>
       </div>
@@ -1019,7 +1166,7 @@ function buildHtmlPage(doc, stats) {
       </article>
       <footer class="doc-footer">
         <span>MinEdge · Pratinjau otomatis dari sumber Markdown lokal via preview.mjs</span>
-        <a href="/raw">Lihat Markdown mentah</a>
+        <a href="${rawHref}">Lihat Markdown mentah</a>
       </footer>
     </main>
   </div>
@@ -1107,9 +1254,17 @@ function buildHtmlPage(doc, stats) {
 </html>`;
 }
 
-function getDocumentData() {
-  const md = fs.readFileSync(DOC_PATH, 'utf8');
-  const fileStat = fs.statSync(DOC_PATH);
+function resolveDocEntry(docIdParam) {
+  if (!docIdParam) {
+    return DOC_MAP.get('architecture');
+  }
+  return DOC_MAP.get(docIdParam) || null;
+}
+
+function getDocumentData(entry) {
+  const fullPath = path.join(__dirname, entry.relPath);
+  const md = fs.readFileSync(fullPath, 'utf8');
+  const fileStat = fs.statSync(fullPath);
   const words = md.trim().split(/\s+/).filter(Boolean).length;
   const readMinutes = Math.max(1, Math.round(words / 220));
   const updated = new Intl.DateTimeFormat('id-ID', {
@@ -1135,19 +1290,50 @@ const server = http.createServer((req, res) => {
   }
 
   try {
+    if (url.pathname === '/config') {
+      const cfgName = url.searchParams.get('name');
+      const cfgEntry = cfgName ? CONFIG_BY_NAME.get(cfgName) : null;
+      if (!cfgEntry) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Template konfigurasi tidak ditemukan.');
+        return;
+      }
+      const rawCfg = fs.readFileSync(path.join(__dirname, cfgEntry.relPath), 'utf8');
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Disposition': `inline; filename="${cfgEntry.name}"`,
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(rawCfg);
+      return;
+    }
+
     if (url.pathname === '/raw') {
-      const raw = fs.readFileSync(DOC_PATH, 'utf8');
+      const entry = resolveDocEntry(url.searchParams.get('doc'));
+      if (!entry) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Dokumen tidak ditemukan.');
+        return;
+      }
+      const raw = fs.readFileSync(path.join(__dirname, entry.relPath), 'utf8');
       res.writeHead(200, {
         'Content-Type': 'text/markdown; charset=utf-8',
-        'Content-Disposition': 'inline; filename="arsitektur-all-in-one-router-linux-lts.md"',
+        'Content-Disposition': `inline; filename="${entry.fileName}"`,
+        'X-Content-Type-Options': 'nosniff',
       });
       res.end(raw);
       return;
     }
 
     if (url.pathname === '/' || url.pathname === '/preview') {
-      const { parsed, stats } = getDocumentData();
-      const html = buildHtmlPage(parsed, stats);
+      const entry = resolveDocEntry(url.searchParams.get('doc'));
+      if (!entry) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Dokumen tidak ditemukan.');
+        return;
+      }
+      const { parsed, stats } = getDocumentData(entry);
+      const html = buildHtmlPage(parsed, stats, entry);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
       return;
