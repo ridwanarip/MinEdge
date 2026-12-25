@@ -27,6 +27,23 @@ profile minedge_adapters /usr/libexec/minedge/orchestrator/orchestrator.mjs {
   /var/lib/minedge/** rw,
   /var/lib/minedge/startup/** rwk,
 
+  # Scoped atomic config deployment targets (matches orchestrator/lib/deploy.mjs)
+  /etc/nftables.conf{,.minedge-tmp-*} rw,
+  /etc/frr/frr.conf{,.minedge-tmp-*} rw,
+  /etc/keepalived/keepalived.conf{,.minedge-tmp-*} rw,
+  /etc/conntrackd/conntrackd.conf{,.minedge-tmp-*} rw,
+  /etc/unbound/unbound.conf.d/20-minedge-generated.conf{,.minedge-tmp-*} rw,
+  /etc/kea/kea-dhcp4.conf{,.minedge-tmp-*} rw,
+  /etc/jool/jool-nat64.json{,.minedge-tmp-*} rw,
+  /etc/swanctl/conf.d/minedge.conf{,.minedge-tmp-*} rw,
+  /etc/accel-ppp.conf{,.minedge-tmp-*} rw,
+  /etc/freeradius/3.0/clients.d/minedge.conf{,.minedge-tmp-*} rw,
+  /etc/chrony/chrony.conf{,.minedge-tmp-*} rw,
+  /etc/rsyslog.d/60-minedge.conf{,.minedge-tmp-*} rw,
+  /etc/pmacct/pmacctd.conf{,.minedge-tmp-*} rw,
+  /etc/systemd/network/*.{network,netdev}{,.minedge-tmp-*} rw,
+  /etc/wireguard/*.conf{,.minedge-tmp-*} rw,
+
   # Deny execution of arbitrary shells or home access
   deny /home/** rwx,
   deny /root/** rwx,

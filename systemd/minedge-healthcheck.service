@@ -5,6 +5,7 @@ DefaultDependencies=no
 After=network-online.target systemd-networkd.service nftables.service frr.service unbound.service sysrepo-plugind.service
 Wants=network-online.target
 Before=systemd-boot-check-no-failures.service
+ConditionKernelCommandLine=!minedge.skip-healthcheck
 
 [Service]
 Type=oneshot

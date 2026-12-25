@@ -2,6 +2,8 @@
 # Mengaktifkan layanan inti router secara otomatis pada boot pertama.
 
 enable dbus.socket
+enable minedge-etc-overlay-init.service
+enable etc.mount
 enable systemd-networkd.service
 enable nftables.service
 enable frr.service

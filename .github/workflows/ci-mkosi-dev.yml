@@ -4,12 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Test scope (full build + QEMU boot, or fast repart/partition validation)"
+        description: "Test scope (build-and-smoke with QEMU, fast build-only, or repart-check)"
         required: false
         default: "build-and-smoke"
         type: choice
         options:
           - build-and-smoke
+          - build-only
           - repart-check
       upload_image:
         description: "Upload compressed dev image artifact (uses Actions storage)"
@@ -21,6 +22,11 @@ on:
         required: false
         default: false
         type: boolean
+      dev_root_password:
+        description: "Optional dev-only root password for console login (never Autologin; empty = use MINEDGE_DEV_ROOT_PASSWORD secret or stay locked)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -58,6 +64,7 @@ jobs:
             linux-libc-dev \
             qemu-system-x86 \
             ovmf \
+            openssl \
             ca-certificates
           mkosi --version
           qemu-system-x86_64 --version | head -n 1
@@ -90,9 +97,11 @@ jobs:
           grep -q "_empty" build/out/partition-table.txt
 
       - name: Build dev/unsigned mkosi image (Debian trixie)
-        if: inputs.mode == 'build-and-smoke'
+        if: inputs.mode == 'build-and-smoke' || inputs.mode == 'build-only'
         env:
           DIAG_CHRONY: ${{ inputs.diag_chrony }}
+          INPUT_DEV_ROOT_PW: ${{ inputs.dev_root_password }}
+          SECRET_DEV_ROOT_PW: ${{ secrets.MINEDGE_DEV_ROOT_PASSWORD }}
         run: |
           # Dev-only unsigned build on ubuntu-latest: NOT for production.
           # Production Linux 7.3 LTS + offline HSM/KMS signing stays in release-mkosi.yml.
@@ -101,6 +110,7 @@ jobs:
           mkdir -p "${MKOSI_CTX}" build/out
           cp configs/mkosi.conf "${MKOSI_CTX}/mkosi.conf"
           sed -i '/^ExtraTrees=/d' "${MKOSI_CTX}/mkosi.conf"
+          sed -i '/^RootPassword=/d' "${MKOSI_CTX}/mkosi.conf"
           sed -i 's|^Sign=.*|Sign=no|' "${MKOSI_CTX}/mkosi.conf"
           sed -i 's|^UnifiedKernelImages=.*|UnifiedKernelImages=auto|' "${MKOSI_CTX}/mkosi.conf"
           sed -i '/^[[:space:]]*quiet$/d' "${MKOSI_CTX}/mkosi.conf"
@@ -110,6 +120,19 @@ jobs:
           # Unsigned dev CI build: allocate Slot A verity-sig space without requiring offline KMS key.
           # Production release-mkosi.yml keeps Verity=signature intact.
           sed -i '/^Verity=/d; /^VerityMatchKey=/d' "${MKOSI_CTX}/mkosi.repart/30-verity-sig-a.conf"
+
+          # Provision root password cleanly WITHOUT Autologin=yes via hashed mkosi.rootpw (mode 0600).
+          DEV_ROOT_PW="${INPUT_DEV_ROOT_PW:-${SECRET_DEV_ROOT_PW:-}}"
+          if [ -n "${DEV_ROOT_PW}" ]; then
+            echo "::add-mask::${DEV_ROOT_PW}"
+            PW_HASH="$(printf '%s' "${DEV_ROOT_PW}" | openssl passwd -6 -stdin)"
+            umask 077
+            printf 'hashed:%s\n' "${PW_HASH}" > "${MKOSI_CTX}/mkosi.rootpw"
+            chmod 0600 "${MKOSI_CTX}/mkosi.rootpw"
+            echo "[ci-mkosi-dev] Root password (hashed SHA-512) dikonfigurasi via mkosi.rootpw (tanpa autologin)."
+          else
+            echo "[ci-mkosi-dev] INFO: dev_root_password & MINEDGE_DEV_ROOT_PASSWORD kosong — akun root tetap terkunci (tanpa autologin)."
+          fi
 
           # Optional dev-CI-only runtime diagnostic unit (NOT in production mkosi.extra/).
           # Enabled only when workflow_dispatch input diag_chrony=true; writes directly to /dev/ttyS0.
@@ -178,7 +201,7 @@ jobs:
           ls -lh build/out/
 
       - name: Decompress dev image and inspect GPT/UKI layout
-        if: inputs.mode == 'build-and-smoke'
+        if: inputs.mode == 'build-and-smoke' || inputs.mode == 'build-only'
         run: |
           ZST_IMG="$(find build/out -maxdepth 1 -type f -name 'minedge-os*.raw.zst' | head -n 1 || true)"
           if [ -n "${ZST_IMG}" ]; then
@@ -291,7 +314,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload compressed dev image (optional)
-        if: inputs.mode == 'build-and-smoke' && inputs.upload_image == true
+        if: (inputs.mode == 'build-and-smoke' || inputs.mode == 'build-only') && inputs.upload_image == true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: minedge-os-dev-ci

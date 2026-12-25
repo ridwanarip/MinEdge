@@ -1,0 +1,21 @@
+# MinEdge OS — Persistent Writable OverlayFS for /etc over read-only EROFS
+# Aktif hanya bila /etc belum writable (immutable rootfs).
+
+[Unit]
+Description=Writable persistent OverlayFS for /etc backed by STATE (/var)
+DefaultDependencies=no
+Conflicts=umount.target
+Requires=minedge-etc-overlay-init.service
+RequiresMountsFor=/var
+After=var.mount minedge-etc-overlay-init.service
+Before=local-fs.target sysinit.target umount.target systemd-networkd.service nftables.service frr.service unbound.service chrony.service
+ConditionPathIsReadWrite=!/etc
+
+[Mount]
+What=overlay
+Where=/etc
+Type=overlay
+Options=lowerdir=/etc,upperdir=/var/lib/minedge/etc-overlay/upper,workdir=/var/lib/minedge/etc-overlay/work
+
+[Install]
+WantedBy=local-fs.target

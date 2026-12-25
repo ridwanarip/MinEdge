@@ -63,10 +63,18 @@ if ! ip -br link show | awk '$1 != "lo" { found=1 } END { exit !found }'; then
 fi
 log "OK: antarmuka jaringan terdeteksi"
 
-# 5. Tandai slot boot saat ini sebagai sehat (commit slot A/B)
+# 5. Tandai slot boot saat ini sebagai sehat (commit slot A/B) bila boot-counting aktif
 if command -v systemd-bless-boot >/dev/null 2>&1; then
-  systemd-bless-boot good
-  log "Slot OS aktif ditandai 'good' melalui systemd-bless-boot."
+  boot_status="$(systemd-bless-boot status 2>/dev/null || true)"
+  case "$boot_status" in
+    indeterminate|good|bad)
+      systemd-bless-boot good
+      log "Slot OS aktif ditandai 'good' melalui systemd-bless-boot."
+      ;;
+    *)
+      log "SKIP: boot-counting tidak aktif (status='${boot_status:-none}'); tidak memanggil systemd-bless-boot good."
+      ;;
+  esac
 else
-  fail "systemd-bless-boot tidak tersedia"
+  log "SKIP: systemd-bless-boot tidak tersedia."
 fi

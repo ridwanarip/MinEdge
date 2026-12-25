@@ -1,0 +1,19 @@
+# MinEdge OS — Prepare persistent OverlayFS upper/work directories for /etc
+# Hanya dijalankan ketika /etc masih read-only (EROFS + dm-verity).
+# Menyimpan perubahan /etc di partisi STATE (/var) agar bertahan lintas reboot & upgrade A/B.
+
+[Unit]
+Description=Prepare writable OverlayFS directories for /etc on STATE (/var)
+DefaultDependencies=no
+RequiresMountsFor=/var
+After=var.mount local-fs-pre.target
+Before=etc.mount local-fs.target sysinit.target
+ConditionPathIsReadWrite=!/etc
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -ec 'install -d -m 0755 /var/lib/minedge/etc-overlay/upper /var/lib/minedge/etc-overlay/work'
+
+[Install]
+WantedBy=local-fs.target

@@ -1,0 +1,16 @@
+# MinEdge OS — Contoh Pemetaan Nama Antarmuka Deterministik (.link)
+# Salin & sesuaikan MACAddress (atau Path PCI) lalu simpan sebagai:
+#   /etc/systemd/network/10-minedge-wan0.link
+#   /etc/systemd/network/11-minedge-lan0.link
+#   /etc/systemd/network/12-minedge-dmz0.link
+#   /etc/systemd/network/13-minedge-guest0.link
+#   /etc/systemd/network/14-minedge-iot0.link
+#
+# Penting: configs/nftables-baseline.conf sengaja fail-closed pada wan0..iot0
+# agar antarmuka WAN tidak pernah salah dianggap LAN saat boot pertama.
+
+[Match]
+MACAddress=00:11:22:33:44:55
+
+[Link]
+Name=lan0
