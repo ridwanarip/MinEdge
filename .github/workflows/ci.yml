@@ -74,7 +74,7 @@ jobs:
             yang/minedge-system.yang \
             yang/minedge-firewall.yang \
             yang/minedge-ha.yang
-          yanglint -s -t config -p "${YANG_SEARCH}" \
+          yanglint -t config -p "${YANG_SEARCH}" \
             yang/minedge-system.yang \
             yang/minedge-firewall.yang \
             yang/minedge-ha.yang \
