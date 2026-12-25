@@ -107,6 +107,52 @@ jobs:
           # Production mkosi.repart/70-state.conf remains untouched (TPM2 enrollment belongs at first boot on target hardware).
           sed -i '/^Encrypt=/d' "${MKOSI_CTX}/mkosi.repart/70-state.conf"
 
+          # Dev-CI-only runtime diagnostic unit (NOT in production mkosi.extra/).
+          # Prints exact chrony/failed-unit state to /dev/console (bypasses journald max_level_console=err).
+          mkdir -p "${MKOSI_CTX}/mkosi.extra/usr/local/libexec"
+          cat > "${MKOSI_CTX}/mkosi.extra/usr/local/libexec/minedge-ci-chrony-diag.sh" <<'EOF'
+          #!/bin/sh
+          echo "=== [CI-DIAG] chrony runtime start ==="
+          echo "--- list-unit-files *chrony* ---"
+          systemctl --no-pager list-unit-files '*chrony*' || true
+          echo "--- list-units --all *chrony* ---"
+          systemctl --no-pager --all list-units '*chrony*' || true
+          echo "--- is-enabled / is-active ---"
+          for u in chrony.service chronyd-restricted.service chrony-wait.service unbound.service; do
+            echo "$u: enabled=$(systemctl is-enabled "$u" 2>&1 || true) active=$(systemctl is-active "$u" 2>&1 || true)"
+          done
+          echo "--- systemctl status chrony.service ---"
+          systemctl --no-pager --full status chrony.service || true
+          echo "--- systemctl cat chrony.service ---"
+          systemctl --no-pager --full cat chrony.service || true
+          echo "--- systemctl --failed ---"
+          systemctl --failed --no-pager --no-legend || true
+          echo "--- chrony paths ---"
+          ls -la /etc/chrony /etc/chrony.conf /etc/default/chrony /var/lib/chrony /run/chrony 2>&1 || true
+          echo "--- journalctl chronyd / chrony.service ---"
+          journalctl -b -t chronyd -u chrony.service -u chronyd-restricted.service --no-pager -n 40 || true
+          echo "=== [CI-DIAG] chrony runtime end ==="
+          EOF
+          chmod 0755 "${MKOSI_CTX}/mkosi.extra/usr/local/libexec/minedge-ci-chrony-diag.sh"
+          cat > "${MKOSI_CTX}/mkosi.extra/etc/systemd/system/minedge-ci-chrony-diag.service" <<'EOF'
+          [Unit]
+          Description=MinEdge Dev CI Chrony & Unit Status Diagnostic (dev-only)
+          After=chrony.service unbound.service network.target
+
+          [Service]
+          Type=oneshot
+          TimeoutStartSec=20
+          StandardOutput=console
+          StandardError=console
+          ExecStart=/usr/local/libexec/minedge-ci-chrony-diag.sh
+
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+          mkdir -p "${MKOSI_CTX}/mkosi.extra/etc/systemd/system/multi-user.target.wants"
+          ln -sf ../minedge-ci-chrony-diag.service \
+            "${MKOSI_CTX}/mkosi.extra/etc/systemd/system/multi-user.target.wants/minedge-ci-chrony-diag.service"
+
           OUT_ABS="$(pwd)/build/out"
           sudo mkosi \
             --directory="${MKOSI_CTX}" \
@@ -144,6 +190,44 @@ jobs:
             exit 1
           fi
 
+      - name: Inspect chrony unit and config files in built EROFS rootfs (read-only)
+        if: inputs.mode == 'build-and-smoke'
+        run: |
+          REPORT="build/out/chrony-inspect.txt"
+          MNT="$(mktemp -d /tmp/minedge-rootfs-ro.XXXXXX)"
+          LOOP_DEV="$(sudo losetup --read-only --partscan --find --show build/out/minedge-os.raw)"
+          cleanup_inspect() {
+            sudo umount "${MNT}" 2>/dev/null || true
+            sudo losetup -d "${LOOP_DEV}" 2>/dev/null || true
+            rmdir "${MNT}" 2>/dev/null || true
+          }
+          trap cleanup_inspect EXIT
+          sudo udevadm settle 2>/dev/null || sleep 1
+          ROOT_PART="$(lsblk -ln -o PATH,FSTYPE,PARTLABEL "${LOOP_DEV}" | awk '$2 == "erofs" && $3 ~ /^minedge-os_/ {print $1; exit}')"
+          if [ -z "${ROOT_PART}" ]; then
+            ROOT_PART="$(lsblk -ln -o PATH,FSTYPE "${LOOP_DEV}" | awk '$2 == "erofs" {print $1; exit}')"
+          fi
+          {
+            echo "=== Chrony static rootfs inspection ==="
+            echo "ROOT_PART=${ROOT_PART:-MISSING}"
+            if [ -n "${ROOT_PART}" ] && sudo mount -o ro "${ROOT_PART}" "${MNT}"; then
+              echo "--- /etc/chrony* & /etc/default/chrony ---"
+              ls -la "${MNT}/etc/chrony" "${MNT}/etc/chrony.conf" "${MNT}/etc/default/chrony" 2>&1 || true
+              echo "--- systemd unit files & wants symlinks matching *chrony* ---"
+              find "${MNT}/etc/systemd" "${MNT}/usr/lib/systemd" -iname '*chrony*' -ls 2>&1 || true
+              echo "--- /usr/lib/systemd/system/chrony.service ---"
+              cat "${MNT}/usr/lib/systemd/system/chrony.service" 2>&1 || true
+              echo "--- /usr/lib/systemd/system/chronyd-restricted.service ---"
+              cat "${MNT}/usr/lib/systemd/system/chronyd-restricted.service" 2>&1 || true
+              echo "--- /etc/default/chrony ---"
+              cat "${MNT}/etc/default/chrony" 2>&1 || true
+              echo "--- head /etc/chrony/chrony.conf ---"
+              head -n 40 "${MNT}/etc/chrony/chrony.conf" 2>&1 || true
+            else
+              echo "WARNING: failed to mount EROFS root partition read-only."
+            fi
+          } | tee "${REPORT}"
+
       - name: Run bounded QEMU/OVMF serial boot smoke test
         if: inputs.mode == 'build-and-smoke'
         run: |
@@ -170,6 +254,8 @@ jobs:
           grep -F "FAILED" "${SERIAL_LOG}" | sort -u || echo "No FAILED units detected."
           echo "=== Unbound & Chrony boot diagnostics ==="
           grep -Ei "minedge-unbound-state-init|var-lib-unbound|unbound\[|chronyd\[" "${SERIAL_LOG}" | head -n 40 || echo "No Unbound/Chrony diagnostics found."
+          echo "=== [CI-DIAG] chrony runtime dump ==="
+          awk '/=== \[CI-DIAG\] chrony runtime start ===/{flag=1} flag; /=== \[CI-DIAG\] chrony runtime end ===/{flag=0}' "${SERIAL_LOG}" || true
           if grep -Eq "No bootable option or device was found" "${SERIAL_LOG}"; then
             echo "Error: OVMF gagal menemukan/memuat bootloader EFI di image disk." >&2
             exit 1
@@ -187,6 +273,7 @@ jobs:
           path: |
             build/out/partition-table.txt
             build/out/mkosi-partition-table.txt
+            build/out/chrony-inspect.txt
             build/out/minedge-os*.manifest
             build/out/qemu-serial.log
           retention-days: 7
