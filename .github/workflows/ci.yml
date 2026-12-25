@@ -12,14 +12,14 @@ permissions:
 
 jobs:
   validate-configs-and-adapters:
-    name: Validate Scripts, Preview, YANG & minedge-fwd
+    name: Validate Scripts, Preview, YANG & Adapters
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
 
@@ -29,17 +29,26 @@ jobs:
           node --check adapters/minedge-fwd/minedge-fwd.mjs
           node --check adapters/minedge-fwd/lib/compiler.mjs
           node --check adapters/minedge-fwd/lib/applier.mjs
+          node --check adapters/minedge-ha/minedge-ha.mjs
+          node --check adapters/minedge-ha/lib/compiler.mjs
+          node --check adapters/minedge-netd/minedge-netd.mjs
+          node --check adapters/minedge-netd/lib/compiler.mjs
 
-      - name: Run minedge-fwd unit tests
-        run: node --test adapters/minedge-fwd/test/compiler.test.mjs
+      - name: Run adapter unit tests (fwd, ha, netd)
+        run: npm test
 
-      - name: Dry-run minedge-fwd compiler against baseline YANG JSON
-        run: node adapters/minedge-fwd/minedge-fwd.mjs --input yang/examples/baseline-config.json --dry-run > /tmp/minedge-generated.nft
+      - name: Dry-run minedge-fwd and minedge-ha compilers
+        run: |
+          node adapters/minedge-fwd/minedge-fwd.mjs --input yang/examples/baseline-config.json --dry-run > /tmp/minedge-generated.nft
+          node adapters/minedge-ha/minedge-ha.mjs --input yang/examples/baseline-config.json --dry-run > /dev/null
 
-      - name: Check shell scripts syntax
+      - name: Check shell scripts syntax and installer dry-run
         run: |
           bash -n scripts/minedge-healthcheck.sh
           bash -n scripts/minedge-factory-reset.sh
+          bash -n scripts/minedge-install.sh
+          bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile smb --dry-run
+          bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile edge --dry-run
 
       - name: Install validators (nftables, yanglint, shellcheck)
         run: |
@@ -55,7 +64,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends nftables "${YANG_PKG}" shellcheck iproute2 curl ca-certificates
 
       - name: Lint shell scripts
-        run: shellcheck scripts/minedge-healthcheck.sh scripts/minedge-factory-reset.sh
+        run: shellcheck scripts/minedge-healthcheck.sh scripts/minedge-factory-reset.sh scripts/minedge-install.sh
 
       - name: Validate YANG 1.1 modules (yanglint)
         run: |
@@ -73,7 +82,10 @@ jobs:
           yanglint -p "${YANG_SEARCH}" \
             yang/minedge-system.yang \
             yang/minedge-firewall.yang \
-            yang/minedge-ha.yang
+            yang/minedge-ha.yang \
+            yang/minedge-vpn.yang \
+            yang/minedge-services.yang \
+            yang/minedge-access.yang
           yanglint -t config -p "${YANG_SEARCH}" \
             yang/minedge-system.yang \
             yang/minedge-firewall.yang \
@@ -96,32 +108,33 @@ jobs:
           sudo nft -c -f configs/nftables-baseline.conf
           sudo nft -c -f /tmp/minedge-generated.nft
 
-  build-sbom-and-scan:
-    name: Build mkosi Image, SBOM (Syft) & CVE Scan (Trivy)
+  sbom-and-security-scan:
+    name: SBOM (Syft) & CVE Scan (Trivy)
     runs-on: ubuntu-latest
     needs: validate-configs-and-adapters
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Generate repository SBOM (SPDX)
-        uses: anchore/sbom-action@v0
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
           format: spdx-json
           output-file: minedge-repo.spdx.json
 
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: minedge-sbom-spdx
+          path: minedge-repo.spdx.json
+          retention-days: 30
+
       - name: Vulnerability scan (Trivy — fail on CRITICAL/HIGH)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
           severity: CRITICAL,HIGH
           exit-code: "1"
           ignore-unfixed: true
-
-      - name: Build MinEdge OS image (mkosi — self-hosted Linux 7.3 kernel runner)
-        if: false # Aktifkan pada runner rilis dengan kernel Linux 7.3 LTS & HSM signing keys
-        run: |
-          mkosi --config=configs/mkosi.conf build
-          # Sign UKI & dm-verity root hash via offline KMS/HSM before publishing

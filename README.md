@@ -2,7 +2,7 @@
 
 Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan secara murni **Linux 7.3 LTS** (x86_64 UEFI), dikemas sebagai *immutable OS* berbasis **`mkosi`** (**UKI**, **`dm-verity`**, **UEFI Secure Boot**), dengan pembaruan atomik **A/B** dan *Single Source of Truth* melalui **`sysrepo` / YANG 1.1**.
 
-> **Status Repositori:** Dokumentasi arsitektur, spesifikasi turunan, template konfigurasi Fase 1, skema YANG awal, unit `systemd` A/B, pipeline CI/CD, dan prototipe adapter `minedge-fwd`.
+> **Status Repositori:** Dokumentasi arsitektur, spesifikasi turunan, template konfigurasi Fase 1, 6 skema YANG 1.1, unit `systemd` A/B, *installer* GPT, CI/CD SHA-pinned + rilis `mkosi`, dan prototipe 3 *adapter* (`minedge-fwd`, `minedge-ha`, `minedge-netd`).
 
 ---
 
@@ -27,6 +27,9 @@ Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan 
 │   ├── minedge-system.yang
 │   ├── minedge-firewall.yang
 │   ├── minedge-ha.yang
+│   ├── minedge-vpn.yang
+│   ├── minedge-services.yang
+│   ├── minedge-access.yang
 │   └── examples/baseline-config.json
 ├── systemd/
 │   ├── minedge-healthcheck.service
@@ -37,14 +40,25 @@ Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan 
 │       └── 40-minedge-uki.transfer
 ├── scripts/
 │   ├── minedge-healthcheck.sh
-│   └── minedge-factory-reset.sh
+│   ├── minedge-factory-reset.sh
+│   └── minedge-install.sh
 ├── adapters/
-│   └── minedge-fwd/
-│       ├── minedge-fwd.mjs
+│   ├── minedge-fwd/
+│   │   ├── minedge-fwd.mjs
+│   │   ├── lib/compiler.mjs
+│   │   ├── lib/applier.mjs
+│   │   └── test/compiler.test.mjs
+│   ├── minedge-ha/
+│   │   ├── minedge-ha.mjs
+│   │   ├── lib/compiler.mjs
+│   │   └── test/compiler.test.mjs
+│   └── minedge-netd/
+│       ├── minedge-netd.mjs
 │       ├── lib/compiler.mjs
-│       ├── lib/applier.mjs
 │       └── test/compiler.test.mjs
-└── .github/workflows/ci.yml
+└── .github/workflows/
+    ├── ci.yml
+    └── release-mkosi.yml
 ```
 
 ---
@@ -71,23 +85,27 @@ Arsitektur referensi **All-in-One Router** berstandar industri yang menargetkan 
 
 ---
 
-## Skema YANG, Unit A/B, CI/CD & Prototipe `minedge-fwd`
+## Skema YANG, Unit A/B, Installer, CI/CD & Prototipe *Adapter*
 
 | Komponen | File Utama | Ringkasan |
 | :--- | :--- | :--- |
-| **Modul YANG 1.1** | [minedge-system.yang](yang/minedge-system.yang) · [minedge-firewall.yang](yang/minedge-firewall.yang) · [minedge-ha.yang](yang/minedge-ha.yang) | Skema awal manajemen/RBAC, zona firewall & flowtable, serta VRRP/`conntrackd`/ECMP + contoh [baseline-config.json](yang/examples/baseline-config.json). |
-| **`systemd` & A/B** | [minedge-healthcheck.service](systemd/minedge-healthcheck.service) · [minedge-healthcheck.sh](scripts/minedge-healthcheck.sh) · [minedge-factory-reset.sh](scripts/minedge-factory-reset.sh) | Verifikasi *post-boot* + `systemd-bless-boot`, 4 file `.transfer` `systemd-sysupdate` (`tries=3`), dan *factory reset* aman NISTIR 8425A. |
-| **CI/CD & Kepatuhan** | [.github/workflows/ci.yml](.github/workflows/ci.yml) | Validasi sintaks JS/shell, `yanglint`, `nft -c`, unit test `minedge-fwd`, SBOM SPDX (`Syft`), dan *gate* CVE (`Trivy`). |
-| **Prototipe `minedge-fwd`** | [minedge-fwd.mjs](adapters/minedge-fwd/minedge-fwd.mjs) | Kompilator ketat JSON YANG → ruleset `nftables` + *applier* atomik (`nft -c -f` → `nft -f` + *snapshot rollback*). |
+| **Modul YANG 1.1** | [minedge-system.yang](yang/minedge-system.yang) · [minedge-firewall.yang](yang/minedge-firewall.yang) · [minedge-ha.yang](yang/minedge-ha.yang) · [minedge-vpn.yang](yang/minedge-vpn.yang) · [minedge-services.yang](yang/minedge-services.yang) · [minedge-access.yang](yang/minedge-access.yang) | 6 skema modul inti + contoh [baseline-config.json](yang/examples/baseline-config.json). |
+| **`systemd`, A/B & Installer** | [minedge-healthcheck.service](systemd/minedge-healthcheck.service) · [minedge-healthcheck.sh](scripts/minedge-healthcheck.sh) · [minedge-factory-reset.sh](scripts/minedge-factory-reset.sh) · [minedge-install.sh](scripts/minedge-install.sh) | Verifikasi *post-boot* + `systemd-bless-boot`, 4 file `.transfer` `systemd-sysupdate` (`tries=3`), *factory reset* LUKS2/TPM2, dan *installer* partisi GPT A/B (`--dry-run` default). |
+| **CI/CD & Rilis** | [.github/workflows/ci.yml](.github/workflows/ci.yml) · [.github/workflows/release-mkosi.yml](.github/workflows/release-mkosi.yml) | Action dipin ke *commit SHA*, validasi JS/shell/`shellcheck`/`yanglint`/`nft -c`, unit test 3 *adapter*, SBOM SPDX sebagai *artifact*, *gate* CVE Trivy `v0.36.0`, dan workflow rilis `mkosi` bertag. |
+| **Prototipe *Adapter*** | [minedge-fwd.mjs](adapters/minedge-fwd/minedge-fwd.mjs) · [minedge-ha.mjs](adapters/minedge-ha/minedge-ha.mjs) · [minedge-netd.mjs](adapters/minedge-netd/minedge-netd.mjs) | Kompilator ketat JSON → `nftables` (rollback atomik), `keepalived`/`conntrackd`, dan `.netdev`/`.network` (`systemd-networkd`). |
 
-### Menguji Prototipe `minedge-fwd`
+### Menguji Prototipe & *Installer*
 
 ```bash
-# Jalankan unit test (node:test)
+# Jalankan seluruh unit test adapter (node:test)
 npm test
 
-# Dry-run kompilasi baseline YANG ke ruleset nftables
+# Dry-run kompilasi baseline YANG
 node adapters/minedge-fwd/minedge-fwd.mjs --input yang/examples/baseline-config.json --dry-run
+node adapters/minedge-ha/minedge-ha.mjs --input yang/examples/baseline-config.json --dry-run
+
+# Dry-run rencana partisi GPT A/B (aman, tidak mengubah disk)
+bash scripts/minedge-install.sh --disk /dev/nvme0n1 --profile smb --dry-run
 ```
 
 ---

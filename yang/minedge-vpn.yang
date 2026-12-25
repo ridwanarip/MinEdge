@@ -1,0 +1,172 @@
+module minedge-vpn {
+  yang-version 1.1;
+  namespace "urn:minedge:yang:vpn";
+  prefix me-vpn;
+
+  import ietf-inet-types {
+    prefix inet;
+  }
+
+  organization
+    "MinEdge Project";
+  contact
+    "https://github.com/minedge-os";
+  description
+    "Model VPN WireGuard (dengan opsi VRF), StrongSwan IKEv2, dan enkripsi
+     PSP TCP payload (Linux 7.3 LTS) untuk adapter minedge-svcd.";
+
+  revision 2026-12-25 {
+    description
+      "Revisi awal tahap 2 untuk MinEdge OS.";
+  }
+
+  container vpn {
+    description
+      "Konfigurasi tunnel VPN terenkripsi.";
+
+    container wireguard {
+      description
+        "Daftar antarmuka WireGuard kernel-space.";
+
+      list interface {
+        key "name";
+
+        leaf name {
+          type string {
+            length "1..15";
+            pattern "[a-zA-Z0-9._-]+";
+          }
+        }
+
+        leaf enabled {
+          type boolean;
+          default false;
+        }
+
+        leaf listen-port {
+          type inet:port-number;
+          default 51820;
+        }
+
+        leaf mtu {
+          type uint16 {
+            range "1280..1500";
+          }
+          default 1420;
+        }
+
+        leaf vrf {
+          type string {
+            length "1..15";
+            pattern "[a-zA-Z0-9._-]+";
+          }
+          description
+            "Nama VRF opsional tempat antarmuka WireGuard diikat.";
+        }
+
+        leaf-list address {
+          type inet:ip-prefix;
+        }
+
+        list peer {
+          key "name";
+
+          leaf name {
+            type string {
+              length "1..32";
+              pattern "[a-zA-Z0-9_-]+";
+            }
+          }
+
+          leaf public-key {
+            type string {
+              length "44";
+            }
+            mandatory true;
+            description
+              "Kunci publik WireGuard Base64 (32 byte).";
+          }
+
+          leaf endpoint {
+            type inet:host;
+          }
+
+          leaf endpoint-port {
+            type inet:port-number;
+            default 51820;
+          }
+
+          leaf persistent-keepalive {
+            type uint16 {
+              range "0..65535";
+            }
+            default 25;
+          }
+
+          leaf-list allowed-ips {
+            type inet:ip-prefix;
+            min-elements 1;
+          }
+        }
+      }
+    }
+
+    container ipsec {
+      description
+        "Konfigurasi StrongSwan IKEv2 (RFC 7296).";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+
+      list tunnel {
+        key "name";
+
+        leaf name {
+          type string {
+            length "1..32";
+            pattern "[a-zA-Z0-9_-]+";
+          }
+        }
+
+        leaf local-address {
+          type inet:ip-address-no-zone;
+          mandatory true;
+        }
+
+        leaf remote-address {
+          type inet:host;
+          mandatory true;
+        }
+
+        leaf ike-version {
+          type enumeration {
+            enum ikev2;
+          }
+          default ikev2;
+        }
+
+        leaf-list local-ts {
+          type inet:ip-prefix;
+          min-elements 1;
+        }
+
+        leaf-list remote-ts {
+          type inet:ip-prefix;
+          min-elements 1;
+        }
+      }
+    }
+
+    container psp {
+      description
+        "Pengaturan enkripsi TCP payload PSP (kernel Linux 7.3 LTS).";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+    }
+  }
+}

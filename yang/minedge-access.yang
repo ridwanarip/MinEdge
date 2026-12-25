@@ -1,0 +1,145 @@
+module minedge-access {
+  yang-version 1.1;
+  namespace "urn:minedge:yang:access";
+  prefix me-acc;
+
+  import ietf-inet-types {
+    prefix inet;
+  }
+
+  organization
+    "MinEdge Project";
+  contact
+    "https://github.com/minedge-os";
+  description
+    "Model layanan akses ISP & kampus: PPPoE (accel-ppp), FreeRADIUS/CoA,
+     dan Captive Portal/Hotspot untuk adapter minedge-svcd (peran isp-ops).";
+
+  revision 2026-12-25 {
+    description
+      "Revisi awal tahap 2 untuk MinEdge OS.";
+  }
+
+  container access {
+    description
+      "Pengaturan PPPoE, autentikasi RADIUS, dan Captive Portal.";
+
+    container pppoe-server {
+      description
+        "Konfigurasi server PPPoE berbasis accel-ppp (RFC 2516).";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+
+      leaf-list interface {
+        type string {
+          length "1..15";
+          pattern "[a-zA-Z0-9._-]+";
+        }
+      }
+
+      leaf service-name {
+        type string {
+          length "1..64";
+        }
+        default "minedge-pppoe";
+      }
+
+      leaf mtu {
+        type uint16 {
+          range "1280..1500";
+        }
+        default 1492;
+      }
+
+      leaf ip-pool {
+        type inet:ipv4-prefix;
+      }
+
+      leaf max-sessions {
+        type uint32 {
+          range "1..100000";
+        }
+        default 4096;
+      }
+    }
+
+    container radius {
+      description
+        "Integrasi FreeRADIUS / Accounting / CoA (RFC 2865, 2866, 5176).";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+
+      list server {
+        key "name";
+
+        leaf name {
+          type string {
+            length "1..32";
+            pattern "[a-zA-Z0-9_-]+";
+          }
+        }
+
+        leaf address {
+          type inet:ip-address-no-zone;
+          mandatory true;
+        }
+
+        leaf auth-port {
+          type inet:port-number;
+          default 1812;
+        }
+
+        leaf acct-port {
+          type inet:port-number;
+          default 1813;
+        }
+
+        leaf coa-port {
+          type inet:port-number;
+          default 3799;
+        }
+
+        leaf timeout-sec {
+          type uint8 {
+            range "1..30";
+          }
+          default 5;
+        }
+      }
+    }
+
+    container captive-portal {
+      description
+        "Portal autentikasi tamu/Hotspot (nonaktif secara default).";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+
+      leaf interface {
+        type string {
+          length "1..15";
+          pattern "[a-zA-Z0-9._-]+";
+        }
+      }
+
+      leaf portal-url {
+        type inet:uri;
+      }
+
+      leaf session-timeout-min {
+        type uint32 {
+          range "5..10080";
+        }
+        default 120;
+      }
+    }
+  }
+}

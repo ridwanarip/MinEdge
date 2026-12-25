@@ -1,0 +1,197 @@
+module minedge-services {
+  yang-version 1.1;
+  namespace "urn:minedge:yang:services";
+  prefix me-svc;
+
+  import ietf-inet-types {
+    prefix inet;
+  }
+
+  organization
+    "MinEdge Project";
+  contact
+    "https://github.com/minedge-os";
+  description
+    "Model layanan jaringan inti: Kea DHCPv4/DHCPv6-PD, Unbound DNS
+     (DoT/DoH/DoQ + RPZ), Jool NAT64/464XLAT, dan DDNS untuk minedge-svcd.";
+
+  revision 2026-12-25 {
+    description
+      "Revisi awal tahap 2 untuk MinEdge OS.";
+  }
+
+  container services {
+    description
+      "Layanan jaringan dasar MinEdge OS.";
+
+    container dhcpv4 {
+      description
+        "Server Kea DHCPv4.";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+
+      list subnet {
+        key "name";
+
+        leaf name {
+          type string {
+            length "1..32";
+            pattern "[a-zA-Z0-9_-]+";
+          }
+        }
+
+        leaf interface {
+          type string {
+            length "1..15";
+            pattern "[a-zA-Z0-9._-]+";
+          }
+          mandatory true;
+        }
+
+        leaf prefix {
+          type inet:ipv4-prefix;
+          mandatory true;
+        }
+
+        leaf pool-start {
+          type inet:ipv4-address-no-zone;
+          mandatory true;
+        }
+
+        leaf pool-end {
+          type inet:ipv4-address-no-zone;
+          mandatory true;
+        }
+
+        leaf lease-time-sec {
+          type uint32 {
+            range "60..604800";
+          }
+          default 43200;
+        }
+
+        leaf gateway {
+          type inet:ipv4-address-no-zone;
+        }
+
+        leaf-list dns-server {
+          type inet:ipv4-address-no-zone;
+        }
+      }
+    }
+
+    container dhcpv6 {
+      description
+        "Server Kea DHCPv6 dan Prefix Delegation (PD).";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+
+      leaf pd-interface {
+        type string {
+          length "1..15";
+          pattern "[a-zA-Z0-9._-]+";
+        }
+      }
+
+      leaf pd-prefix {
+        type inet:ipv6-prefix;
+      }
+
+      leaf pd-delegated-len {
+        type uint8 {
+          range "48..64";
+        }
+        default 56;
+      }
+    }
+
+    container dns {
+      description
+        "Resolver Unbound rekursif/validasi DNSSEC dengan DoT/DoH/DoQ & RPZ.";
+
+      leaf enabled {
+        type boolean;
+        default true;
+      }
+
+      leaf dnssec {
+        type boolean;
+        default true;
+      }
+
+      leaf dot-enabled {
+        type boolean;
+        default false;
+        description
+          "DNS-over-TLS (RFC 7858).";
+      }
+
+      leaf doh-enabled {
+        type boolean;
+        default false;
+        description
+          "DNS-over-HTTPS (RFC 8484).";
+      }
+
+      leaf doq-enabled {
+        type boolean;
+        default false;
+        description
+          "DNS-over-QUIC (RFC 9250).";
+      }
+
+      leaf rpz-enabled {
+        type boolean;
+        default false;
+        description
+          "Pemfilteran Response Policy Zone (adblock/malware).";
+      }
+
+      leaf-list listen-interface {
+        type string {
+          length "1..15";
+          pattern "[a-zA-Z0-9._-]+";
+        }
+      }
+
+      leaf-list forward-upstream {
+        type inet:ip-address-no-zone;
+      }
+    }
+
+    container nat64 {
+      description
+        "Translasi IPv6-only ke IPv4 (Jool NAT64 / 464XLAT RFC 6877).";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+
+      leaf pool6 {
+        type inet:ipv6-prefix;
+        default "64:ff9b::/96";
+      }
+
+      leaf pool4-address {
+        type inet:ipv4-address-no-zone;
+      }
+    }
+
+    container upnp {
+      description
+        "Sakelar granular UPnP/NAT-PMP (nonaktif secara default per NISTIR 8425A).";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+    }
+  }
+}

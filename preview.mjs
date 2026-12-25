@@ -56,12 +56,19 @@ const CONFIGS = [
   { name: 'minedge-system.yang', relPath: 'yang/minedge-system.yang', group: 'extra' },
   { name: 'minedge-firewall.yang', relPath: 'yang/minedge-firewall.yang', group: 'extra' },
   { name: 'minedge-ha.yang', relPath: 'yang/minedge-ha.yang', group: 'extra' },
+  { name: 'minedge-vpn.yang', relPath: 'yang/minedge-vpn.yang', group: 'extra' },
+  { name: 'minedge-services.yang', relPath: 'yang/minedge-services.yang', group: 'extra' },
+  { name: 'minedge-access.yang', relPath: 'yang/minedge-access.yang', group: 'extra' },
   { name: 'baseline-config.json', relPath: 'yang/examples/baseline-config.json', group: 'extra' },
   { name: 'minedge-healthcheck.service', relPath: 'systemd/minedge-healthcheck.service', group: 'extra' },
   { name: 'minedge-healthcheck.sh', relPath: 'scripts/minedge-healthcheck.sh', group: 'extra' },
   { name: 'minedge-factory-reset.sh', relPath: 'scripts/minedge-factory-reset.sh', group: 'extra' },
+  { name: 'minedge-install.sh', relPath: 'scripts/minedge-install.sh', group: 'extra' },
   { name: 'ci.yml', relPath: '.github/workflows/ci.yml', group: 'extra' },
+  { name: 'release-mkosi.yml', relPath: '.github/workflows/release-mkosi.yml', group: 'extra' },
   { name: 'minedge-fwd.mjs', relPath: 'adapters/minedge-fwd/minedge-fwd.mjs', group: 'extra' },
+  { name: 'minedge-ha.mjs', relPath: 'adapters/minedge-ha/minedge-ha.mjs', group: 'extra' },
+  { name: 'minedge-netd.mjs', relPath: 'adapters/minedge-netd/minedge-netd.mjs', group: 'extra' },
 ];
 
 const DOC_MAP = new Map(DOCS.map((d) => [d.id, d]));
