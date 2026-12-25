@@ -218,6 +218,29 @@ function assertServiceLabel(value, field) {
   return value;
 }
 
+function ipv4ToUint32(ip) {
+  return ip.split('.').reduce((acc, part) => ((acc << 8) | Number(part)) >>> 0, 0) >>> 0;
+}
+
+function uint32ToIpv4(num) {
+  return [
+    (num >>> 24) & 0xff,
+    (num >>> 16) & 0xff,
+    (num >>> 8) & 0xff,
+    num & 0xff,
+  ].join('.');
+}
+
+function computeIpv4GatewayFromCidr(cidr) {
+  const [addrPart, lenStr] = cidr.split('/');
+  const prefixLen = Number(lenStr);
+  const ipInt = ipv4ToUint32(addrPart);
+  if (prefixLen >= 31) return addrPart;
+  const mask = prefixLen === 0 ? 0 : (0xffffffff << (32 - prefixLen)) >>> 0;
+  const network = (ipInt & mask) >>> 0;
+  return ipInt === network ? uint32ToIpv4((network + 1) >>> 0) : addrPart;
+}
+
 export function compileStrongswanConfig(rootPayload) {
   const vpn = rootPayload?.['minedge-vpn:vpn'] ?? rootPayload?.vpn ?? rootPayload;
   const ipsec = vpn?.ipsec ?? {};
@@ -226,6 +249,11 @@ export function compileStrongswanConfig(rootPayload) {
   }
 
   const tunnels = Array.isArray(ipsec.tunnel) ? ipsec.tunnel : [];
+  if (tunnels.length === 0) {
+    throw new Error('Minimal satu tunnel wajib diisi saat vpn.ipsec.enabled = true.');
+  }
+
+  const seenNames = new Set();
   const lines = [
     '# Generated deterministically by minedge-svcd (kunci privat dimuat dari STATE terenkripsi)',
     'connections {',
@@ -235,8 +263,21 @@ export function compileStrongswanConfig(rootPayload) {
     if (!t || typeof t.name !== 'string' || !NAME_RE.test(t.name)) {
       throw new Error(`Nama tunnel IPsec tidak valid: ${t?.name}`);
     }
+    if (seenNames.has(t.name)) {
+      throw new Error(`Nama tunnel IPsec duplikat: ${t.name}`);
+    }
+    seenNames.add(t.name);
+
     const localAddr = assertIp(t['local-address'], null, `vpn.ipsec.tunnel[${t.name}].local-address`);
     const remoteAddr = assertHost(t['remote-address'], `vpn.ipsec.tunnel[${t.name}].remote-address`);
+    const localFamily = net.isIP(localAddr);
+    const remoteFamily = net.isIP(remoteAddr);
+    if (remoteFamily !== 0 && remoteFamily !== localFamily) {
+      throw new Error(
+        `Keluarga alamat tidak cocok pada tunnel '${t.name}': local IPv${localFamily} vs remote IPv${remoteFamily}.`
+      );
+    }
+
     const ikeVersion = t['ike-version'] ?? 'ikev2';
     if (ikeVersion !== 'ikev2') {
       throw new Error(`Versi IKE tidak didukung pada tunnel '${t.name}': ${ikeVersion} (wajib ikev2).`);
@@ -307,6 +348,38 @@ export function compileJoolNat64Config(rootPayload) {
   return `${JSON.stringify(config, null, 2)}\n`;
 }
 
+function validateRadiusServers(servers) {
+  const seenNames = new Set();
+  const seenAddrs = new Set();
+  const validated = [];
+
+  for (const srv of servers) {
+    if (!srv || typeof srv.name !== 'string' || !NAME_RE.test(srv.name)) {
+      throw new Error(`Nama server RADIUS tidak valid: ${srv?.name}`);
+    }
+    if (seenNames.has(srv.name)) {
+      throw new Error(`Nama server RADIUS duplikat: ${srv.name}`);
+    }
+    const addr = assertIp(srv.address, null, `access.radius.server[${srv.name}].address`);
+    if (seenAddrs.has(addr)) {
+      throw new Error(`Alamat server RADIUS duplikat: ${addr}`);
+    }
+    seenNames.add(srv.name);
+    seenAddrs.add(addr);
+
+    const authPort = assertPort(srv['auth-port'] ?? 1812, `access.radius.server[${srv.name}].auth-port`);
+    const acctPort = assertPort(srv['acct-port'] ?? 1813, `access.radius.server[${srv.name}].acct-port`);
+    const coaPort = assertPort(srv['coa-port'] ?? 3799, `access.radius.server[${srv.name}].coa-port`);
+    const timeoutSec = srv['timeout-sec'] ?? 5;
+    if (!Number.isInteger(timeoutSec) || timeoutSec < 1 || timeoutSec > 30) {
+      throw new Error(`timeout-sec RADIUS tidak valid pada '${srv.name}': ${timeoutSec}`);
+    }
+    validated.push({ name: srv.name, addr, authPort, acctPort, coaPort, timeoutSec });
+  }
+
+  return validated;
+}
+
 export function compileAccelPppConfig(rootPayload) {
   const access = rootPayload?.['minedge-access:access'] ?? rootPayload?.access ?? rootPayload;
   const pppoe = access?.['pppoe-server'] ?? {};
@@ -328,6 +401,12 @@ export function compileAccelPppConfig(rootPayload) {
     throw new Error(`max-sessions PPPoE tidak valid: ${maxSessions}`);
   }
 
+  const radius = access?.radius ?? {};
+  const radiusServers =
+    radius.enabled && Array.isArray(radius.server) && radius.server.length > 0
+      ? validateRadiusServers(radius.server)
+      : [];
+
   const lines = [
     '# Generated deterministically by minedge-svcd from sysrepo/YANG datastore',
     '[modules]',
@@ -335,8 +414,7 @@ export function compileAccelPppConfig(rootPayload) {
     'pppoe',
     'ippool',
   ];
-  const radius = access?.radius ?? {};
-  if (radius.enabled && Array.isArray(radius.server) && radius.server.length > 0) {
+  if (radiusServers.length > 0) {
     lines.push('radius');
   }
 
@@ -344,6 +422,9 @@ export function compileAccelPppConfig(rootPayload) {
     '',
     '[core]',
     'log-error=/var/log/accel-ppp/core.log',
+    '',
+    '[common]',
+    `max-sessions=${maxSessions}`,
     '',
     '[ppp]',
     `mtu=${mtu}`,
@@ -360,37 +441,29 @@ export function compileAccelPppConfig(rootPayload) {
 
   if (pppoe['ip-pool']) {
     const pool = assertCidr(pppoe['ip-pool'], 4, 'access.pppoe-server.ip-pool');
-    const [addrPart, lenStr] = pool.split('/');
-    const octets = addrPart.split('.').map(Number);
-    const prefixLen = Number(lenStr);
-    lines.push('', '[ip-pool]');
-    if (prefixLen <= 30 && octets[3] === 0) {
-      lines.push(`gw-ip-address=${octets[0]}.${octets[1]}.${octets[2]}.1`);
-    } else {
-      lines.push(`gw-ip-address=${addrPart}`);
-    }
-    lines.push(`pool=${pool}`);
+    lines.push('', '[ip-pool]', `gw-ip-address=${computeIpv4GatewayFromCidr(pool)}`, `pool=${pool}`);
   }
 
-  if (radius.enabled && Array.isArray(radius.server) && radius.server.length > 0) {
-    lines.push('', '[radius]', 'dictionary=/usr/share/accel-ppp/radius/dictionary');
-    for (const srv of radius.server) {
-      if (!srv || typeof srv.name !== 'string' || !NAME_RE.test(srv.name)) {
-        throw new Error(`Nama server RADIUS tidak valid: ${srv?.name}`);
-      }
-      const addr = assertIp(srv.address, null, `access.radius.server[${srv.name}].address`);
-      const authPort = assertPort(srv['auth-port'] ?? 1812, `access.radius.server[${srv.name}].auth-port`);
-      const acctPort = assertPort(srv['acct-port'] ?? 1813, `access.radius.server[${srv.name}].acct-port`);
-      const coaPort = assertPort(srv['coa-port'] ?? 3799, `access.radius.server[${srv.name}].coa-port`);
-      const timeoutSec = srv['timeout-sec'] ?? 5;
-      if (!Number.isInteger(timeoutSec) || timeoutSec < 1 || timeoutSec > 30) {
-        throw new Error(`timeout-sec RADIUS tidak valid pada '${srv.name}': ${timeoutSec}`);
-      }
-      const formattedAddr = net.isIP(addr) === 6 ? `[${addr}]` : addr;
+  if (radiusServers.length > 0) {
+    const maxTimeout = Math.max(...radiusServers.map((s) => s.timeoutSec));
+    const coaPort = radiusServers[0].coaPort;
+    const hasIpv6 = radiusServers.some((s) => net.isIP(s.addr) === 6);
+    const daeBind = hasIpv6 ? `[::]:${coaPort}` : `0.0.0.0:${coaPort}`;
+
+    lines.push(
+      '',
+      '[radius]',
+      'dictionary=/usr/share/accel-ppp/radius/dictionary',
+      `timeout=${maxTimeout}`,
+      '# Batasi akses UDP CoA/DM di nftables hanya dari IP server RADIUS tepercaya',
+      `dae-server=${daeBind},$ENV{MINEDGE_RADIUS_DAE_SECRET}`,
+    );
+    for (const srv of radiusServers) {
+      const formattedAddr = net.isIP(srv.addr) === 6 ? `[${srv.addr}]` : srv.addr;
+      const envKey = `MINEDGE_RADIUS_SECRET_${srv.name.toUpperCase().replace(/-/g, '_')}`;
       lines.push(
         `# Server: ${srv.name} (secret dimuat dari /etc/minedge/secrets/radius-${srv.name}.key pada STATE)`,
-        `server=${formattedAddr},auth-port=${authPort},acct-port=${acctPort},timeout=${timeoutSec}`,
-        `dae-server=${formattedAddr}:${coaPort}`
+        `server=${formattedAddr},$ENV{${envKey}},auth-port=${srv.authPort},acct-port=${srv.acctPort}`,
       );
     }
   }
@@ -405,32 +478,23 @@ export function compileFreeradiusClientsConfig(rootPayload) {
     return '# Generated by minedge-svcd (FreeRADIUS disabled)\n';
   }
 
-  const servers = Array.isArray(radius.server) ? radius.server : [];
-  if (servers.length === 0) {
+  const rawServers = Array.isArray(radius.server) ? radius.server : [];
+  if (rawServers.length === 0) {
     throw new Error('Minimal satu server wajib diisi saat access.radius.enabled = true.');
   }
+  const servers = validateRadiusServers(rawServers);
 
   const lines = [
-    '# Generated deterministically by minedge-svcd (shared secret wajib disuntikkan dari STATE terenkripsi)',
+    '# Generated deterministically by minedge-svcd (shared secret per-client dimuat dari STATE terenkripsi)',
   ];
   for (const srv of servers) {
-    if (!srv || typeof srv.name !== 'string' || !NAME_RE.test(srv.name)) {
-      throw new Error(`Nama server RADIUS tidak valid: ${srv?.name}`);
-    }
-    const addr = assertIp(srv.address, null, `access.radius.server[${srv.name}].address`);
-    const authPort = assertPort(srv['auth-port'] ?? 1812, `access.radius.server[${srv.name}].auth-port`);
-    const acctPort = assertPort(srv['acct-port'] ?? 1813, `access.radius.server[${srv.name}].acct-port`);
-    const coaPort = assertPort(srv['coa-port'] ?? 3799, `access.radius.server[${srv.name}].coa-port`);
-    const timeoutSec = srv['timeout-sec'] ?? 5;
-    if (!Number.isInteger(timeoutSec) || timeoutSec < 1 || timeoutSec > 30) {
-      throw new Error(`timeout-sec RADIUS tidak valid pada '${srv.name}': ${timeoutSec}`);
-    }
+    const envKey = `MINEDGE_RADIUS_SECRET_${srv.name.toUpperCase().replace(/-/g, '_')}`;
     lines.push(
       `client ${srv.name} {`,
-      `  ipaddr = ${addr}`,
-      '  secret = $ENV{MINEDGE_RADIUS_SECRET}',
+      `  ipaddr = ${srv.addr}`,
+      `  secret = $ENV{${envKey}}`,
       '  require_message_authenticator = yes',
-      `  # auth_port=${authPort} acct_port=${acctPort} coa_port=${coaPort} timeout=${timeoutSec}s`,
+      `  # auth_port=${srv.authPort} acct_port=${srv.acctPort} coa_port=${srv.coaPort} timeout=${srv.timeoutSec}s`,
       '}',
       ''
     );

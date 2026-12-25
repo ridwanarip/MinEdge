@@ -6,12 +6,12 @@ set -euo pipefail
 REQUIRED_UNITS=(
   "systemd-networkd.service"
   "nftables.service"
+)
+
+ENABLED_REQUIRED_UNITS=(
   "frr.service"
   "unbound.service"
   "sysrepo-plugind.service"
-)
-
-OPTIONAL_UNITS=(
   "netopeer2-server.service"
 )
 
@@ -26,7 +26,7 @@ fail() {
 
 log "Memulai verifikasi kesehatan slot aktif..."
 
-# 1. Pastikan seluruh layanan inti berjalan normal
+# 1. Pastikan seluruh layanan inti wajib selalu aktif
 for unit in "${REQUIRED_UNITS[@]}"; do
   if ! systemctl is-active --quiet "$unit"; then
     fail "unit wajib tidak aktif: $unit"
@@ -34,11 +34,16 @@ for unit in "${REQUIRED_UNITS[@]}"; do
   log "OK: $unit aktif"
 done
 
-# 2. Catat status layanan opsional (tidak menggagalkan boot bila belum diaktifkan)
-for unit in "${OPTIONAL_UNITS[@]}"; do
+# 2. Layanan yang diaktifkan (enabled) wajib berjalan; unit yang sengaja nonaktif tidak memicu rollback palsu
+for unit in "${ENABLED_REQUIRED_UNITS[@]}"; do
   if systemctl list-unit-files --no-legend "$unit" >/dev/null 2>&1; then
-    if systemctl is-enabled --quiet "$unit" 2>/dev/null && ! systemctl is-active --quiet "$unit"; then
-      fail "unit enabled gagal aktif: $unit"
+    if systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+      if ! systemctl is-active --quiet "$unit"; then
+        fail "unit enabled gagal aktif: $unit"
+      fi
+      log "OK: $unit aktif"
+    else
+      log "SKIP: $unit tidak enabled"
     fi
   fi
 done

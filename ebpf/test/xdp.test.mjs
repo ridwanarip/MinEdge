@@ -21,21 +21,37 @@ describe('minedge XDP/eBPF map compiler', () => {
     assert.equal(plan.blocklistV6[0].cidr, '2001:db8:dead::/48');
   });
 
-  it('rejects unsigned BPF when enabled, invalid interfaces, bad CIDRs, and invalid PPS limits', () => {
+  it('rejects unsigned BPF, empty/invalid interfaces, bad/duplicate/host-bit CIDRs, and invalid PPS limits', () => {
     assert.throws(
-      () => compileXdpMapPlan({ xdp: { enabled: true, 'require-signed-bpf': false } }),
+      () => compileXdpMapPlan({ xdp: { enabled: true, 'require-signed-bpf': false, interface: ['wan0'] } }),
       /require-signed-bpf=true/
+    );
+    assert.throws(
+      () => compileXdpMapPlan({ xdp: { enabled: true, interface: [] } }),
+      /Minimal satu antarmuka/
     );
     assert.throws(
       () => compileXdpMapPlan({ xdp: { enabled: true, interface: ['wan0;drop'] } }),
       /Nama antarmuka XDP tidak valid/
     );
     assert.throws(
-      () => compileXdpMapPlan({ xdp: { enabled: true, 'blocklist-prefix': ['198.51.100.0/40'] } }),
+      () => compileXdpMapPlan({ xdp: { enabled: true, interface: ['wan0'], 'blocklist-prefix': ['198.51.100.0/40'] } }),
       /Panjang prefix blocklist tidak valid/
     );
     assert.throws(
-      () => compileXdpMapPlan({ xdp: { enabled: true, 'ddos-ratelimit': { 'syn-pps-limit': -1 } } }),
+      () => compileXdpMapPlan({ xdp: { enabled: true, interface: ['wan0'], 'blocklist-prefix': ['198.51.100.5/24'] } }),
+      /host bits non-nol/
+    );
+    assert.throws(
+      () => compileXdpMapPlan({ xdp: { enabled: true, interface: ['wan0'], 'blocklist-prefix': ['2001:db8::1/48'] } }),
+      /host bits non-nol/
+    );
+    assert.throws(
+      () => compileXdpMapPlan({ xdp: { enabled: true, interface: ['wan0'], 'blocklist-prefix': ['198.51.100.0/24', '198.51.100.0/24'] } }),
+      /duplikat/
+    );
+    assert.throws(
+      () => compileXdpMapPlan({ xdp: { enabled: true, interface: ['wan0'], 'ddos-ratelimit': { 'syn-pps-limit': -1 } } }),
       /uint32 tidak valid/
     );
   });

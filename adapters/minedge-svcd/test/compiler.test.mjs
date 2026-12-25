@@ -144,7 +144,7 @@ describe('minedge-svcd compiler', () => {
     }), /CIDR tidak valid/);
   });
 
-  it('compiles StrongSwan IKEv2 swanctl.conf and rejects invalid IKE version or selectors', () => {
+  it('compiles StrongSwan IKEv2 swanctl.conf and rejects invalid IKE version, empty/duplicate tunnels, or family mismatch', () => {
     const out = compileStrongswanConfig({
       'minedge-vpn:vpn': {
         ipsec: {
@@ -164,6 +164,31 @@ describe('minedge-svcd compiler', () => {
     assert.match(out, /version = 2/);
     assert.match(out, /local_ts = 10\.10\.0\.0\/16/);
     assert.match(out, /remote_ts = 10\.20\.0\.0\/16/);
+
+    assert.throws(() => compileStrongswanConfig({
+      vpn: { ipsec: { enabled: true, tunnel: [] } },
+    }), /Minimal satu tunnel/);
+
+    assert.throws(() => compileStrongswanConfig({
+      vpn: {
+        ipsec: {
+          enabled: true,
+          tunnel: [
+            { name: 'dup', 'local-address': '198.51.100.1', 'remote-address': 'a.example', 'local-ts': ['10.0.0.0/24'], 'remote-ts': ['10.1.0.0/24'] },
+            { name: 'dup', 'local-address': '198.51.100.1', 'remote-address': 'b.example', 'local-ts': ['10.2.0.0/24'], 'remote-ts': ['10.3.0.0/24'] },
+          ],
+        },
+      },
+    }), /duplikat/);
+
+    assert.throws(() => compileStrongswanConfig({
+      vpn: {
+        ipsec: {
+          enabled: true,
+          tunnel: [{ name: 'bad-fam', 'local-address': '198.51.100.1', 'remote-address': '2001:db8::1', 'local-ts': ['10.0.0.0/24'], 'remote-ts': ['10.1.0.0/24'] }],
+        },
+      },
+    }), /Keluarga alamat tidak cocok/);
 
     assert.throws(() => compileStrongswanConfig({
       vpn: {
@@ -196,7 +221,7 @@ describe('minedge-svcd compiler', () => {
     }), /CIDR tidak valid/);
   });
 
-  it('compiles accel-ppp PPPoE and FreeRADIUS clients config with RADIUS CoA and Blast-RADIUS protection', () => {
+  it('compiles accel-ppp PPPoE and FreeRADIUS clients config with verified syntax and per-client secrets', () => {
     const accessPayload = {
       'minedge-access:access': {
         'pppoe-server': {
@@ -204,32 +229,44 @@ describe('minedge-svcd compiler', () => {
           interface: ['lan0'],
           'service-name': 'isp-fiber',
           mtu: 1492,
-          'ip-pool': '100.64.0.0/16',
+          'ip-pool': '10.10.0.128/25',
           'max-sessions': 2000,
         },
         radius: {
           enabled: true,
-          server: [{
-            name: 'rad1',
-            address: '192.0.2.20',
-            'auth-port': 1812,
-            'acct-port': 1813,
-            'coa-port': 3799,
-            'timeout-sec': 5,
-          }],
+          server: [
+            {
+              name: 'rad-main',
+              address: '192.0.2.20',
+              'auth-port': 1812,
+              'acct-port': 1813,
+              'coa-port': 3799,
+              'timeout-sec': 5,
+            },
+            {
+              name: 'rad-bk',
+              address: '192.0.2.21',
+              'timeout-sec': 8,
+            },
+          ],
         },
       },
     };
     const pppoeOut = compileAccelPppConfig(accessPayload);
+    assert.match(pppoeOut, /\[common\]\nmax-sessions=2000/);
     assert.match(pppoeOut, /service-name=isp-fiber/);
-    assert.match(pppoeOut, /gw-ip-address=100\.64\.0\.1/);
-    assert.match(pppoeOut, /pool=100\.64\.0\.0\/16/);
-    assert.match(pppoeOut, /dae-server=192\.0\.2\.20:3799/);
+    assert.match(pppoeOut, /gw-ip-address=10\.10\.0\.129/);
+    assert.match(pppoeOut, /pool=10\.10\.0\.128\/25/);
+    assert.match(pppoeOut, /\[radius\]\ndictionary=.*\ntimeout=8/);
+    assert.match(pppoeOut, /dae-server=0\.0\.0\.0:3799,\$ENV\{MINEDGE_RADIUS_DAE_SECRET\}/);
+    assert.match(pppoeOut, /server=192\.0\.2\.20,\$ENV\{MINEDGE_RADIUS_SECRET_RAD_MAIN\},auth-port=1812,acct-port=1813/);
+    assert.equal((pppoeOut.match(/^dae-server=/gm) || []).length, 1);
 
     const radOut = compileFreeradiusClientsConfig(accessPayload);
-    assert.match(radOut, /client rad1 \{/);
+    assert.match(radOut, /client rad-main \{/);
     assert.match(radOut, /require_message_authenticator = yes/);
-    assert.match(radOut, /secret = \$ENV\{MINEDGE_RADIUS_SECRET\}/);
+    assert.match(radOut, /secret = \$ENV\{MINEDGE_RADIUS_SECRET_RAD_MAIN\}/);
+    assert.match(radOut, /secret = \$ENV\{MINEDGE_RADIUS_SECRET_RAD_BK\}/);
 
     assert.throws(() => compileAccelPppConfig({
       access: { 'pppoe-server': { enabled: true, interface: [] } },
@@ -237,5 +274,16 @@ describe('minedge-svcd compiler', () => {
     assert.throws(() => compileFreeradiusClientsConfig({
       access: { radius: { enabled: true, server: [] } },
     }), /Minimal satu server/);
+    assert.throws(() => compileFreeradiusClientsConfig({
+      access: {
+        radius: {
+          enabled: true,
+          server: [
+            { name: 'rad1', address: '192.0.2.20' },
+            { name: 'rad2', address: '192.0.2.20' },
+          ],
+        },
+      },
+    }), /duplikat/);
   });
 });

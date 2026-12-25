@@ -12,6 +12,35 @@ function assertUint32(value, field) {
   return value;
 }
 
+function ipv6ToBigInt(ip) {
+  const halves = ip.split('::');
+  if (halves.length > 2) throw new Error(`Alamat IPv6 tidak valid: ${ip}`);
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - (left.length + right.length);
+  const groups = halves.length === 2
+    ? [...left, ...Array(missing).fill('0'), ...right]
+    : left;
+  return groups.reduce((acc, g) => (acc << 16n) | BigInt(parseInt(g || '0', 16)), 0n);
+}
+
+function assertNoHostBits(family, ip, prefixLen, cidr) {
+  if (family === 4) {
+    const ipInt = ip.split('.').reduce((acc, part) => ((acc << 8) | Number(part)) >>> 0, 0) >>> 0;
+    const mask = prefixLen === 0 ? 0 : (0xffffffff << (32 - prefixLen)) >>> 0;
+    if (((ipInt & mask) >>> 0) !== ipInt) {
+      throw new Error(`Prefix blocklist memiliki host bits non-nol: ${cidr}`);
+    }
+    return;
+  }
+  const ipBig = ipv6ToBigInt(ip);
+  const hostBits = BigInt(128 - prefixLen);
+  const hostMask = (1n << hostBits) - 1n;
+  if ((ipBig & hostMask) !== 0n) {
+    throw new Error(`Prefix blocklist memiliki host bits non-nol: ${cidr}`);
+  }
+}
+
 function parseCidrEntry(prefix) {
   if (typeof prefix !== 'string' || !prefix.includes('/')) {
     throw new Error(`Prefix blocklist tidak valid: ${prefix}`);
@@ -30,6 +59,7 @@ function parseCidrEntry(prefix) {
   if (prefixLen < 0 || prefixLen > max) {
     throw new Error(`Panjang prefix blocklist tidak valid: ${prefix}`);
   }
+  assertNoHostBits(family, ip, prefixLen, prefix);
   return { family, ip, prefixLen, cidr: prefix };
 }
 
@@ -60,6 +90,9 @@ export function compileXdpMapPlan(rootPayload) {
       interfaces.push(iface);
     }
   }
+  if (enabled && interfaces.length === 0) {
+    throw new Error('Minimal satu antarmuka wajib diisi saat XDP diaktifkan (enabled=true).');
+  }
 
   const rl = xdp['ddos-ratelimit'] ?? {};
   const synPpsLimit = assertUint32(rl['syn-pps-limit'] ?? 50000, 'xdp.ddos-ratelimit.syn-pps-limit');
@@ -67,9 +100,14 @@ export function compileXdpMapPlan(rootPayload) {
 
   const blocklistV4 = [];
   const blocklistV6 = [];
+  const seenPrefixes = new Set();
   const prefixes = Array.isArray(xdp['blocklist-prefix']) ? xdp['blocklist-prefix'] : [];
   for (const p of prefixes) {
     const parsed = parseCidrEntry(p);
+    if (seenPrefixes.has(parsed.cidr)) {
+      throw new Error(`Prefix blocklist duplikat: ${parsed.cidr}`);
+    }
+    seenPrefixes.add(parsed.cidr);
     if (parsed.family === 4) blocklistV4.push(parsed);
     else blocklistV6.push(parsed);
   }
