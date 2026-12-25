@@ -101,6 +101,9 @@ jobs:
           # Unsigned dev CI build: allocate Slot A verity-sig space without requiring offline KMS key.
           # Production release-mkosi.yml keeps Verity=signature intact.
           sed -i '/^Verity=/d; /^VerityMatchKey=/d' "${MKOSI_CTX}/mkosi.repart/30-verity-sig-a.conf"
+          # Headless ubuntu-latest has no /dev/tpmrm0; strip Encrypt=tpm2 on temp dev copy only.
+          # Production mkosi.repart/70-state.conf remains untouched (TPM2 enrollment belongs at first boot on target hardware).
+          sed -i '/^Encrypt=/d' "${MKOSI_CTX}/mkosi.repart/70-state.conf"
 
           OUT_ABS="$(pwd)/build/out"
           sudo mkosi \
@@ -125,7 +128,7 @@ jobs:
           ZST_IMG="$(find build/out -maxdepth 1 -type f -name 'minedge-os*.raw.zst' | head -n 1 || true)"
           if [ -n "${ZST_IMG}" ]; then
             echo "Decompressing ${ZST_IMG} -> build/out/minedge-os.raw"
-            zstd -d -f "${ZST_IMG}" -o build/out/minedge-os.raw
+            zstd -d --sparse -f "${ZST_IMG}" -o build/out/minedge-os.raw
           fi
           RAW_IMG="$(find build/out -maxdepth 1 -type f -name 'minedge-os*.raw' | head -n 1 || true)"
           if [ -n "${RAW_IMG}" ]; then
@@ -148,11 +151,16 @@ jobs:
           else
             echo "KVM unavailable; falling back to TCG emulation"
           fi
+          OVMF_ARGS=()
+          if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ] && [ -f /usr/share/OVMF/OVMF_VARS_4M.fd ]; then
+            OVMF_ARGS=(--ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd)
+          fi
           timeout --signal=TERM 120 \
             bash tests/lab/qemu-ab-smoke.sh \
               --image build/out/minedge-os.raw \
               --mem 2048 \
               --cpus 2 \
+              "${OVMF_ARGS[@]}" \
               --run > "${SERIAL_LOG}" 2>&1 || true
           echo "=== QEMU serial tail ==="
           tail -n 80 "${SERIAL_LOG}" || true
