@@ -131,6 +131,7 @@ jobs:
               printf 'hashed:%s\n' "${PW_HASH}" > "${MKOSI_CTX}/mkosi.rootpw"
             )
             chmod 0600 "${MKOSI_CTX}/mkosi.rootpw"
+            sudo chown 0:0 "${MKOSI_CTX}/mkosi.rootpw"
             echo "[ci-mkosi-dev] Root password (hashed SHA-512) dikonfigurasi via mkosi.rootpw (tanpa autologin)."
           else
             echo "[ci-mkosi-dev] INFO: dev_root_password & MINEDGE_DEV_ROOT_PASSWORD kosong — akun root tetap terkunci (tanpa autologin)."
