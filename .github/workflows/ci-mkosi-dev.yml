@@ -168,6 +168,8 @@ jobs:
           tail -n 120 "${SERIAL_LOG}" || true
           echo "=== FAILED units summary ==="
           grep -F "FAILED" "${SERIAL_LOG}" | sort -u || echo "No FAILED units detected."
+          echo "=== Unbound & Chrony boot diagnostics ==="
+          grep -Ei "minedge-unbound-state-init|var-lib-unbound|unbound\[|chronyd\[" "${SERIAL_LOG}" | head -n 40 || echo "No Unbound/Chrony diagnostics found."
           if grep -Eq "No bootable option or device was found" "${SERIAL_LOG}"; then
             echo "Error: OVMF gagal menemukan/memuat bootloader EFI di image disk." >&2
             exit 1

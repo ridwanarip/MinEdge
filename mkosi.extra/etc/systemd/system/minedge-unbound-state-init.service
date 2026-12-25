@@ -11,7 +11,7 @@ ConditionPathIsReadWrite=/var/lib/unbound
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/sh -c 'chown unbound:unbound /var/lib/unbound && { [ -s /var/lib/unbound/root.key ] || [ ! -f /usr/share/dns/root.key ] || install -o unbound -g unbound -m 0644 /usr/share/dns/root.key /var/lib/unbound/root.key; }'
+ExecStart=/bin/sh -ec 'install -d -o unbound -g unbound -m 0755 /var/lib/unbound; if [ ! -s /var/lib/unbound/root.key ]; then if [ -s /usr/share/dns/root.key ]; then install -o unbound -g unbound -m 0644 /usr/share/dns/root.key /var/lib/unbound/root.key; echo "[minedge-unbound-state-init] Seeded /var/lib/unbound/root.key from /usr/share/dns/root.key"; elif command -v unbound-anchor >/dev/null 2>&1; then unbound-anchor -a /var/lib/unbound/root.key || true; if [ -s /var/lib/unbound/root.key ]; then chown unbound:unbound /var/lib/unbound/root.key; chmod 0644 /var/lib/unbound/root.key; echo "[minedge-unbound-state-init] Generated /var/lib/unbound/root.key via unbound-anchor"; fi; fi; fi; if [ ! -s /var/lib/unbound/root.key ]; then echo "[minedge-unbound-state-init] ERROR: /var/lib/unbound/root.key missing or empty (source /usr/share/dns/root.key not found)" >&2; exit 1; fi'
 
 [Install]
 WantedBy=multi-user.target

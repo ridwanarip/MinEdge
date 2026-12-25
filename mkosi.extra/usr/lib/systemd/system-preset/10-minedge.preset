@@ -16,6 +16,7 @@ enable minedge-healthcheck.service
 # Layanan opsional/berisiko nonaktif secara default (secure-by-default)
 # Aktifkan minedge-orchestrator.service setelah binding daemon sysrepo terpasang.
 disable unbound-resolvconf.service
+disable chronyd-restricted.service
 disable minedge-orchestrator.service
 disable netopeer2-server.service
 disable kea-dhcp4-server.service
