@@ -67,11 +67,19 @@ class TransactionManager:
             }
         )
 
-    def _apply_all(self, cfg: dict[str, Any]) -> None:
+    def _apply_all(self, cfg: dict[str, Any], rollback_cfg: dict[str, Any] | None = None) -> None:
+        applied_hooks: list[Callable[[dict[str, Any]], None]] = []
         for name, hook in self._apply_hooks.items():
             try:
                 hook(copy.deepcopy(cfg))
+                applied_hooks.append(hook)
             except Exception as exc:  # noqa: BLE001
+                if rollback_cfg is not None:
+                    for prev_hook in reversed(applied_hooks):
+                        try:
+                            prev_hook(copy.deepcopy(rollback_cfg))
+                        except Exception:  # noqa: BLE001
+                            pass
                 raise RuntimeError(f"Adapter '{name}' gagal diterapkan: {exc}") from exc
 
     def commit(
@@ -103,16 +111,10 @@ class TransactionManager:
 
         previous = copy.deepcopy(self._running)
 
-        # Fase 2: terapkan ke seluruh adapter; rollback penuh bila satu adapter gagal
+        # Fase 2: terapkan ke seluruh adapter; rollback terbalik hanya pada adapter yang sempat sukses
         try:
-            self._apply_all(candidate)
+            self._apply_all(candidate, rollback_cfg=previous)
         except RuntimeError as exc:
-            # Rollback best-effort ke konfigurasi sebelumnya
-            for hook in self._apply_hooks.values():
-                try:
-                    hook(copy.deepcopy(previous))
-                except Exception:  # noqa: BLE001
-                    pass
             self._record(tx_id, operator, "rolled_back", str(exc))
             return CommitResult(ok=False, tx_id=tx_id, status="rolled_back", errors=[str(exc)])
 
@@ -156,9 +158,9 @@ class TransactionManager:
         if self._clock() < self._pending_tx["deadline"]:
             return None
         tx = self._pending_tx
-        self._pending_tx = None
         previous = tx["previous"]
-        self._running = copy.deepcopy(previous)
         self._apply_all(previous)
+        self._pending_tx = None
+        self._running = copy.deepcopy(previous)
         self._record(tx["tx_id"], "system-timer", "rolled_back", "commit-confirm kedaluwarsa")
         return CommitResult(ok=True, tx_id=tx["tx_id"], status="rolled_back")

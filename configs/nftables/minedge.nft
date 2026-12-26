@@ -130,6 +130,12 @@ table inet minedge {
         iifname $HOTSPOT_IF oifname $WAN_IF accept
         iifname $CORE_IF oifname $WAN_IF accept
         iifname $WAN_IF oifname $CORE_IF accept
+
+        # Forwarding tunnel VPN standar industri (WireGuard & strongSwan IKEv2/XFRM)
+        iifname "wg0" oifname { $CORE_IF, $MGMT_IF } accept
+        iifname { $CORE_IF, $MGMT_IF } oifname "wg0" accept
+        meta ipsec exists iifname $WAN_IF oifname { $CORE_IF, $MGMT_IF } accept
+        rt ipsec exists iifname { $CORE_IF, $MGMT_IF } oifname $WAN_IF accept
     }
 
     chain postrouting {

@@ -47,12 +47,15 @@ class TestLangkah7VpnHaOpenNds(unittest.TestCase):
         nft = read_text("configs/nftables/minedge.nft")
         self.assertIn("interface eth3", ka)
         self.assertIn("unicast_src_ip 10.250.20.1", ka)
-        self.assertIn("MINEDGE_HA_BFD", ka)
+        self.assertIn("MINEDGE_HA_BFD weight 50", ka)
         self.assertIn("Interface eth3", ct)
         self.assertIn("Port 3780", ct)
         self.assertIn("iifname $HA_IF udp dport { 3780, 3784, 3785, 4784 } accept", nft)
         self.assertIn("udp dport { 500, 4500, 51820 } accept", nft)
         self.assertIn("ip protocol esp accept", nft)
+        self.assertIn('iifname "wg0"', nft)
+        self.assertIn("meta ipsec exists", nft)
+        self.assertIn("rt ipsec exists", nft)
         self.assertIn("tcp dport 2050 accept", nft)
 
     def test_opennds_links_to_radius_and_hotspot_interface(self):
@@ -89,23 +92,31 @@ class TestLangkah8TransactionManager(unittest.TestCase):
         self.assertEqual(applied, [])
 
     def test_rolls_back_when_one_adapter_fails(self):
-        state = {"nft_applied": 0}
+        calls = []
 
-        def ok_hook(_cfg):
-            state["nft_applied"] += 1
+        def ok_hook(cfg):
+            calls.append(("nft", cfg["aaa"]["acct_interim_interval_sec"]))
 
         def fail_hook(_cfg):
+            calls.append(("kea", "fail"))
             raise RuntimeError("kea JSON syntax error")
+
+        def untouched_hook(_cfg):
+            calls.append(("accel", "should-not-run"))
 
         base = base_valid_config()
         base["aaa"]["acct_interim_interval_sec"] = 300
-        txm = TransactionManager(base, apply_hooks={"nft": ok_hook, "kea": fail_hook})
+        txm = TransactionManager(
+            base,
+            apply_hooks={"nft": ok_hook, "kea": fail_hook, "accel": untouched_hook},
+        )
         cand = base_valid_config()
         cand["aaa"]["acct_interim_interval_sec"] = 600
         res = txm.commit(cand, operator="admin")
         self.assertFalse(res.ok)
         self.assertEqual(res.status, "rolled_back")
         self.assertEqual(txm.running["aaa"]["acct_interim_interval_sec"], 300)
+        self.assertEqual(calls, [("nft", 600), ("kea", "fail"), ("nft", 300)])
 
     def test_commit_confirm_and_auto_rollback_on_timeout(self):
         now = [100.0]
