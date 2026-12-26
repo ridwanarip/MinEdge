@@ -4,13 +4,18 @@ Seluruh perubahan dari Sysrepo/NETCONF/RESTCONF/Web UI wajib melewati gerbang va
 kontrak IPAM/CGNAT/CoA/Fast-Path + auditor FRR sebelum diterapkan ke adapter daemon.
 Jika salah satu adapter gagal atau operator tidak mengonfirmasi sebelum deadline timer,
 konfigurasi running otomatis kembali ke snapshot sebelumnya.
+
+Bila `state_path` diberikan, `running`, `pending_tx` (deadline berbasis UTC epoch agar
+tahan restart/reboot), dan `audit_log` disimpan atomik (tempfile + fsync + os.replace, mode 0600).
 """
 
 from __future__ import annotations
 
 import copy
+import json
 import os
 import sys
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -34,19 +39,58 @@ class CommitResult:
 
 
 class TransactionManager:
-    """Mengelola state `running`, transaksi dua-fase, `commit-confirm`, dan audit log."""
+    """Mengelola state `running`, transaksi dua-fase, `commit-confirm`, persistensi atomik, dan audit log."""
 
     def __init__(
         self,
         initial_config: dict[str, Any],
         apply_hooks: dict[str, Callable[[dict[str, Any]], None]] | None = None,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] | None = None,
+        state_path: str | None = None,
     ) -> None:
-        self._running: dict[str, Any] = copy.deepcopy(initial_config)
         self._apply_hooks: dict[str, Callable[[dict[str, Any]], None]] = apply_hooks or {}
-        self._clock = clock
+        # Wajib memakai UTC wall-clock (time.time) agar deadline bertahan lintas restart/reboot.
+        self._clock: Callable[[], float] = clock if clock is not None else time.time
+        self._state_path = state_path
+        self._running: dict[str, Any] = copy.deepcopy(initial_config)
         self._pending_tx: dict[str, Any] | None = None
         self.audit_log: list[dict[str, Any]] = []
+
+        if self._state_path and os.path.exists(self._state_path):
+            self._load_state()
+
+    def _load_state(self) -> None:
+        assert self._state_path is not None
+        with open(self._state_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict):
+            raise ValueError("Format file state transaksi tidak valid.")
+        self._running = copy.deepcopy(data["running"])
+        self._pending_tx = copy.deepcopy(data.get("pending_tx"))
+        self.audit_log = list(data.get("audit_log", []))
+
+    def _save_state(self) -> None:
+        if not self._state_path:
+            return
+        parent = os.path.dirname(os.path.abspath(self._state_path))
+        os.makedirs(parent, exist_ok=True)
+        payload = {
+            "running": self._running,
+            "pending_tx": self._pending_tx,
+            "audit_log": self.audit_log,
+        }
+        fd, tmp_path = tempfile.mkstemp(prefix=".minedge-tx-", dir=parent)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, ensure_ascii=False, indent=2)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_path, self._state_path)
+        except Exception:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+            raise
 
     @property
     def running(self) -> dict[str, Any]:
@@ -94,6 +138,7 @@ class TransactionManager:
 
         if self._pending_tx is not None:
             self._record(tx_id, operator, "rejected", "Masih ada commit-confirm aktif.")
+            self._save_state()
             return CommitResult(
                 ok=False,
                 tx_id=tx_id,
@@ -107,6 +152,7 @@ class TransactionManager:
             errors.extend(audit_frr_config(frr_config_text))
         if errors:
             self._record(tx_id, operator, "rejected", f"{len(errors)} error validasi")
+            self._save_state()
             return CommitResult(ok=False, tx_id=tx_id, status="rejected", errors=errors)
 
         previous = copy.deepcopy(self._running)
@@ -116,6 +162,7 @@ class TransactionManager:
             self._apply_all(candidate, rollback_cfg=previous)
         except RuntimeError as exc:
             self._record(tx_id, operator, "rolled_back", str(exc))
+            self._save_state()
             return CommitResult(ok=False, tx_id=tx_id, status="rolled_back", errors=[str(exc)])
 
         self._running = copy.deepcopy(candidate)
@@ -129,6 +176,7 @@ class TransactionManager:
                 "deadline": deadline,
             }
             self._record(tx_id, operator, "awaiting_confirm", f"timeout={confirm_timeout_sec}s")
+            self._save_state()
             return CommitResult(
                 ok=True,
                 tx_id=tx_id,
@@ -137,6 +185,7 @@ class TransactionManager:
             )
 
         self._record(tx_id, operator, "committed")
+        self._save_state()
         return CommitResult(ok=True, tx_id=tx_id, status="committed")
 
     def confirm(self, operator: str) -> CommitResult:
@@ -150,6 +199,7 @@ class TransactionManager:
         tx_id = self._pending_tx["tx_id"]
         self._pending_tx = None
         self._record(tx_id, operator, "confirmed")
+        self._save_state()
         return CommitResult(ok=True, tx_id=tx_id, status="confirmed")
 
     def rollback_if_expired(self) -> CommitResult | None:
@@ -163,4 +213,5 @@ class TransactionManager:
         self._pending_tx = None
         self._running = copy.deepcopy(previous)
         self._record(tx["tx_id"], "system-timer", "rolled_back", "commit-confirm kedaluwarsa")
+        self._save_state()
         return CommitResult(ok=True, tx_id=tx["tx_id"], status="rolled_back")

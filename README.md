@@ -122,6 +122,18 @@ python3 -m unittest tests/test_steps_6_7_8.py -v
 python3 -m unittest tests/test_steps_9_10.py -v
 ```
 
+## Otomasi Audit, CI & Runbook Host Lab
+
+- `scripts/run-all-checks.sh` — Audit terpadu (`bash -n`, FRR/QoS/Hardening, dry-run kernel & image, seluruh *unit test*, dan cek opsional `PyYAML`/`nft`/`pyang`/`kea-dhcp4`). Tambahkan `--strict` di CI/host build penuh.
+- `.github/workflows/ci.yml` — Pipeline GitHub Actions (`actions/checkout@v7` & `actions/setup-python@v7`, `permissions: contents: read`).
+- `image-builder/test-qemu-ab.sh` — Uji boot & *rollback* image immutable A/B di `QEMU/KVM` memakai OVMF 4M Debian Trixie dengan salinan `OVMF_VARS_4M.fd` per-VM.
+- `RUNBOOK_LAB.md` — Panduan *end-to-end* di host build Debian Trixie.
+- `adapters/mgmt/transaction.py` kini mendukung `state_path` untuk persistensi atomik (`0600`, `fsync` + `os.replace`) berbasis **UTC epoch** agar *auto-rollback* `commit-confirm` bertahan lintas restart/reboot.
+
+```bash
+./scripts/run-all-checks.sh
+```
+
 ## Menjalankan Uji Lab (di mesin dengan Docker & Containerlab)
 
 ```bash

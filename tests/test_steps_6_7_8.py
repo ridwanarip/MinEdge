@@ -164,6 +164,42 @@ class TestLangkah8TransactionManager(unittest.TestCase):
         self.assertFalse(txm.has_pending_confirm)
         self.assertEqual(txm.running["aaa"]["acct_interim_interval_sec"], 600)
 
+    def test_persist_and_recover_commit_confirm_across_restart(self):
+        import stat
+        import tempfile
+
+        now = [1_760_000_000.0]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state_file = os.path.join(tmpdir, "tx_state.json")
+            base = base_valid_config()
+            base["aaa"]["acct_interim_interval_sec"] = 300
+            txm1 = TransactionManager(base, clock=lambda: now[0], state_path=state_file)
+
+            cand = base_valid_config()
+            cand["aaa"]["acct_interim_interval_sec"] = 600
+            res = txm1.commit(cand, operator="admin", confirm_timeout_sec=300)
+            self.assertEqual(res.status, "awaiting_confirm")
+
+            # Pastikan file state bermode 0600 (tidak world-readable)
+            mode = stat.S_IMODE(os.stat(state_file).st_mode)
+            self.assertEqual(mode, 0o600)
+
+            # Simulasi restart proses setelah 301 detik (instance baru membaca state_file)
+            now[0] = 1_760_000_301.0
+            rolled_to = []
+            txm2 = TransactionManager(
+                base,
+                apply_hooks={"accel": lambda c: rolled_to.append(c["aaa"]["acct_interim_interval_sec"])},
+                clock=lambda: now[0],
+                state_path=state_file,
+            )
+            self.assertTrue(txm2.has_pending_confirm)
+            rb = txm2.rollback_if_expired()
+            self.assertIsNotNone(rb)
+            self.assertEqual(rb.status, "rolled_back")
+            self.assertEqual(txm2.running["aaa"]["acct_interim_interval_sec"], 300)
+            self.assertEqual(rolled_to, [300])
+
 
 if __name__ == "__main__":
     unittest.main()
