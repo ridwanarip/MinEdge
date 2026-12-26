@@ -1,0 +1,14 @@
+{
+  "name": "minedge",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node preview.mjs",
+    "start": "node preview.mjs",
+    "preview": "node preview.mjs",
+    "build": "node --check preview.mjs",
+    "lint": "node --check preview.mjs",
+    "clean": "rm -rf dist"
+  }
+}

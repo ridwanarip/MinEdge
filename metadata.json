@@ -1,0 +1,6 @@
+{
+  "name": "Arsitektur Router Linux LTS",
+  "description": "Dokumen arsitektur dan cetak biru standar industri untuk membangun router all-in-one berbasis kernel Linux LTS terbaru dengan paritas fitur MikroTik.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
