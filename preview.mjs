@@ -2,6 +2,10 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AuthService } from './webui/lib/auth.mjs';
+import { RouterStore, resolveConfinedPath } from './webui/lib/router-store.mjs';
+import { createApiHandler } from './webui/lib/api.mjs';
+import { renderAdminHtml } from './webui/lib/page.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -134,7 +138,7 @@ function safeUrl(rawUrl) {
   const normalized = url.replace(/^\.\//, '');
   if (DOC_BY_PATH.has(normalized)) {
     const targetDoc = DOC_BY_PATH.get(normalized);
-    return targetDoc.id === 'architecture' ? '/' : `/?doc=${encodeURIComponent(targetDoc.id)}`;
+    return targetDoc.id === 'architecture' ? '/docs' : `/docs?doc=${encodeURIComponent(targetDoc.id)}`;
   }
   if (CONFIG_BY_PATH.has(normalized)) {
     const targetCfg = CONFIG_BY_PATH.get(normalized);
@@ -144,6 +148,7 @@ function safeUrl(rawUrl) {
     url.startsWith('https://') ||
     url.startsWith('http://') ||
     url.startsWith('#') ||
+    url.startsWith('/docs') ||
     url.startsWith('/?doc=') ||
     url.startsWith('/raw?doc=') ||
     url.startsWith('/config?name=')
@@ -450,7 +455,7 @@ function buildHtmlPage(doc, stats, activeDoc) {
     .join('\n');
 
   const docListItems = DOCS.map((entry) => {
-    const href = entry.id === 'architecture' ? '/' : `/?doc=${encodeURIComponent(entry.id)}`;
+    const href = entry.id === 'architecture' ? '/docs' : `/docs?doc=${encodeURIComponent(entry.id)}`;
     const activeCls = entry.id === activeDoc.id ? ' side-nav-link active' : ' side-nav-link';
     return `<a class="${activeCls.trim()}" href="${href}">${escapeHtml(entry.label)}</a>`;
   }).join('\n');
@@ -487,7 +492,7 @@ function buildHtmlPage(doc, stats, activeDoc) {
       .join('');
   } else {
     topNavLinks = DOCS.map((entry) => {
-      const href = entry.id === 'architecture' ? '/' : `/?doc=${encodeURIComponent(entry.id)}`;
+      const href = entry.id === 'architecture' ? '/docs' : `/docs?doc=${encodeURIComponent(entry.id)}`;
       const activeCls = entry.id === activeDoc.id ? 'top-nav-link active' : 'top-nav-link';
       return `<a href="${href}" class="${activeCls}">${escapeHtml(entry.short)}</a>`;
     }).join('');
@@ -1195,11 +1200,11 @@ function buildHtmlPage(doc, stats, activeDoc) {
 
   <header class="topbar">
     <div class="topbar-inner">
-      <a href="/" class="brand">MinEdge</a>
+      <a href="/docs" class="brand">MinEdge</a>
       <nav class="top-nav" aria-label="Navigasi utama">
         ${topNavLinks}
       </nav>
-      <a href="${rawHref}" class="btn-primary" download="${escapeHtml(activeDoc.fileName)}">Unduh .md</a>
+      <a href="/" class="btn-primary">Konsol Admin</a>
     </div>
   </header>
 
@@ -1208,6 +1213,9 @@ function buildHtmlPage(doc, stats, activeDoc) {
       <div class="sidebar-tools">
         <button type="button" class="tool-btn" id="themeToggle">Mode Gelap</button>
         <button type="button" class="tool-btn" id="printBtn">Cetak PDF</button>
+      </div>
+      <div class="side-section">
+        <a href="${rawHref}" class="tool-btn" style="display:block;text-align:center;text-decoration:none;" download="${escapeHtml(activeDoc.fileName)}">Unduh Markdown (.md)</a>
       </div>
       <div class="side-section">
         <p class="toc-heading">Dokumen</p>
@@ -1366,7 +1374,12 @@ function getDocumentData(entry) {
   };
 }
 
-const server = http.createServer((req, res) => {
+const authService = new AuthService();
+const routerStore = new RouterStore();
+const handleApiRequest = createApiHandler({ authService, routerStore });
+const PUBLIC_DIR = path.join(__dirname, 'webui/public');
+
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://localhost:${PORT}`);
 
   if (url.pathname === '/health') {
@@ -1376,6 +1389,26 @@ const server = http.createServer((req, res) => {
   }
 
   try {
+    if (url.pathname.startsWith('/api/')) {
+      const handled = await handleApiRequest(req, res, url);
+      if (handled) return;
+    }
+
+    if (url.pathname === '/assets/app.css' || url.pathname === '/assets/app.js') {
+      const fileName = url.pathname.slice('/assets/'.length);
+      const assetPath = resolveConfinedPath(fileName, PUBLIC_DIR);
+      const content = fs.readFileSync(assetPath, 'utf8');
+      const contentType = fileName.endsWith('.css')
+        ? 'text/css; charset=utf-8'
+        : 'application/javascript; charset=utf-8';
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(content);
+      return;
+    }
+
     if (url.pathname === '/config') {
       const cfgName = url.searchParams.get('name');
       const cfgEntry = cfgName ? CONFIG_BY_NAME.get(cfgName) : null;
@@ -1411,7 +1444,16 @@ const server = http.createServer((req, res) => {
       return;
     }
 
-    if (url.pathname === '/' || url.pathname === '/preview') {
+    if (url.pathname === '/' && !url.searchParams.has('doc')) {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(renderAdminHtml());
+      return;
+    }
+
+    if (url.pathname === '/docs' || url.pathname === '/preview' || (url.pathname === '/' && url.searchParams.has('doc'))) {
       const entry = resolveDocEntry(url.searchParams.get('doc'));
       if (!entry) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -1429,10 +1471,10 @@ const server = http.createServer((req, res) => {
     res.end('Halaman tidak ditemukan.');
   } catch (err) {
     res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end(`Gagal membaca dokumen: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    res.end(`Gagal memproses permintaan: ${err instanceof Error ? err.message : 'Unknown error'}`);
   }
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Preview dokumen aktif di http://localhost:${PORT}`);
+  console.log(`MinEdge Web Admin UI & Pratinjau Docs aktif di http://localhost:${PORT}`);
 });

@@ -112,6 +112,8 @@ stage_dir "yang" "usr/share/minedge/yang"
 stage_dir "ebpf" "usr/share/minedge/ebpf"
 stage_dir "adapters" "usr/libexec/minedge/adapters"
 stage_dir "orchestrator" "usr/libexec/minedge/orchestrator"
+stage_dir "cli" "usr/libexec/minedge/cli"
+stage_dir "webui" "usr/libexec/minedge/webui"
 
 # 6. Architecture docs referenced by systemd Documentation= lines
 stage_dir "docs" "usr/share/doc/minedge"
@@ -145,6 +147,8 @@ if [[ "${VERIFY}" -eq 1 && "${DRY_RUN}" -eq 0 ]]; then
     "usr/libexec/minedge/orchestrator/orchestrator.mjs"
     "usr/libexec/minedge/orchestrator/lib/deploy.mjs"
     "usr/libexec/minedge/orchestrator/lib/sysrepo-bridge.mjs"
+    "usr/libexec/minedge/cli/minedge-cli.mjs"
+    "usr/libexec/minedge/webui/lib/api.mjs"
     "usr/share/minedge/yang/minedge-firewall.yang"
     "usr/share/doc/minedge/02-spesifikasi-mkosi-partisi-ab.md"
   )
