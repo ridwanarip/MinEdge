@@ -1,0 +1,37 @@
+# minedge — Topologi Containerlab BGP + BFD (Langkah 0.3 & Langkah 3)
+# Gunakan tag versi tetap (hindari :latest) agar pengujian CI reproducible.
+# Jalankan:
+#   containerlab deploy -t topologies/lab-bgp-bfd.clab.yml
+#   pytest tests/test_bgp_bfd.py
+#   containerlab destroy -t topologies/lab-bgp-bfd.clab.yml --cleanup
+
+name: minedge-lab
+
+topology:
+  nodes:
+    minedge-01:
+      kind: frr
+      image: quay.io/frrouting/frr:containerlab-10.7.1
+      binds:
+        - ../configs/frr/minedge-01.conf:/etc/frr/frr.conf:ro
+        - ../configs/frr/daemons:/etc/frr/daemons:ro
+
+    isp-upstream-01:
+      kind: frr
+      image: quay.io/frrouting/frr:containerlab-10.7.1
+      binds:
+        - ../configs/frr/isp-upstream-01.conf:/etc/frr/frr.conf:ro
+        - ../configs/frr/daemons:/etc/frr/daemons:ro
+
+    client-01:
+      kind: linux
+      image: alpine:3.25.1
+      exec:
+        - ip addr add 203.0.113.10/24 dev eth1
+        - ip route replace default via 203.0.113.1
+
+  links:
+    # Link peering eBGP + BFD (VLAN 100 / transit-upstream)
+    - endpoints: ["minedge-01:eth1", "isp-upstream-01:eth1"]
+    # Link LAN sisi pelanggan uji
+    - endpoints: ["minedge-01:eth2", "client-01:eth1"]

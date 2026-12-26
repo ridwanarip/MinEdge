@@ -12,9 +12,10 @@ Rancangan teknis standar industri untuk membangun **minedge**, sistem operasi da
 | :--- | :--- | :--- |
 | **Strategi Produk** | *Application First, Image Second* | Bangun sebagai aplikasi di atas Debian + Linux LTS terlebih dahulu, lalu bungkus menjadi *image* *immutable* A/B |
 | **Target Kernel** | **Linux 7.3 LTS** | Rilis Okt 2026 · EOL Okt 2028 (ditetapkan resmi sebagai LTS 2026) |
-| **Kontrak Konfigurasi** | **YANG 1.1 / OpenConfig** | RFC 7950 · validasi skema dan transaksi atomik |
-| **Data Plane** | **Hibrida 3-Tingkat** | `nftables` Flowtable · `eBPF / XDP` · `FD.io VPP + DPDK` |
+| **Kontrak Konfigurasi** | **YANG 1.1 / OpenConfig** | RFC 7950 · `Sysrepo` (config) terpisah dari *state bus* frekuensi tinggi |
+| **Data Plane** | **Hibrida 3-Tingkat** | `nftables` Flowtable · `eBPF / XDP` · `FD.io VPP + DPDK` (*green/blue path*) |
 | **Control Plane** | **FRRouting (FRR)** | BGP, OSPF, IS-IS, BFD, MPLS, EVPN, SRv6 |
+| **Cakupan Rilis MVP** | **Profil 1: Kernel-Only** | Stabilkan Edge/BNG kernel dulu sebelum Profil 2 (VPP/DPDK) & Wi-Fi |
 
 ### Mengapa Tidak Membangun OS dari Nol?
 
@@ -37,8 +38,9 @@ Pola ini mengikuti pemisahan tanggung jawab (*separation of concerns*) yang digu
                                    | libnetconf2 / XPath RPC
                                    v
 +----------------------------------------------------------------------+
-| 02. Configuration & Transaction Plane                                |
-|     Sysrepo Datastore (running, candidate, startup) + libyang        |
+| 02. Configuration & State Plane (Terpisah)                           |
+|     Config Store: Sysrepo (running/candidate/startup) + libyang      |
+|     High-Frequency State Bus: pub/sub, eBPF ringbuf -> gNMI stream   |
 +--------------------+----------------------------------+--------------+
                      | FRR Northbound (-M sysrepo)      | Event callbacks
                      v                                  v
@@ -73,13 +75,15 @@ Pola ini mengikuti pemisahan tanggung jawab (*separation of concerns*) yang digu
 - **Isolasi Kegagalan:** Crash atau beban tinggi pada Web UI maupun gNMI tidak mengganggu *forwarding* paket atau sesi routing.
 - **Standar:** RFC 6241 (NETCONF), RFC 8040 (RESTCONF), OpenConfig gNMI.
 
-### 02. Configuration & Transaction Plane
-- **Peran:** Validasi skema YANG, *commit* atomik, dan *rollback*.
-- **Tumpukan Teknologi:** Sysrepo Datastore, `libyang`, Schema Adapters, Immutable Config Store.
-- **Protokol:** Datastore `running`, `startup`, `candidate`, `operational`.
-- **Batas IPC:** *Shared memory* + UNIX domain socket *event callback*.
-- **Alasan Standar:** Menggantikan konfigurasi Linux manual yang tersebar di puluhan file (`/etc/frr`, `/etc/nftables.conf`, `/etc/kea`, `/etc/accel-ppp.conf`). Fitur seperti *Safe Mode* pada MikroTik direalisasikan lewat `commit-confirm` *timer* otomatis.
-- **Isolasi Kegagalan:** *Two-phase commit* (`validate` -> `apply` -> `commit`). Jika satu daemon menolak perubahan, seluruh transaksi dibatalkan otomatis.
+### 02. Configuration, Transaction & State Plane
+- **Peran:** Validasi skema YANG, *commit* atomik, *rollback*, serta pemisahan tegas antara **konfigurasi** dan **state operasional berfrekuensi tinggi**.
+- **Tumpukan Teknologi:**
+  - **Config Store (*low-frequency*, transaksional):** Sysrepo Datastore + `libyang` + Immutable Config Store (dengan opsi evaluasi **`Clixon`** bila hasil *benchmark* `bulk commit` `Sysrepo` melampaui ambang latensi).
+  - **High-Frequency State Bus (ala Junos DDS / Nokia IDB):** kanal *pub/sub* ringan (UNIX socket / eBPF `ringbuf` / streaming collector) yang langsung memasok metrik ke agen gNMI tanpa membebani *write-lock* `Sysrepo`.
+- **Protokol:** Datastore `running`, `startup`, `candidate`, `operational` (untuk query terkontrol) + gNMI streaming push.
+- **Batas IPC:** *Shared memory* + UNIX domain socket *event callback* untuk perubahan konfigurasi; kanal *non-blocking* terpisah untuk counter paket dan ribuan status sesi PPPoE/IPoE.
+- **Alasan Standar:** Menggantikan konfigurasi Linux manual yang tersebar di puluhan file (`/etc/frr`, `/etc/nftables.conf`, `/etc/kea`, `/etc/accel-ppp.conf`). Fitur seperti *Safe Mode* pada MikroTik direalisasikan lewat `commit-confirm` *timer* otomatis, disertai utilitas **`yang-describe`** (ala Cisco IOS XR) agar operator mudah memetakan perintah CLI ke *sensor path* YANG/gNMI.
+- **Isolasi Kegagalan:** *Two-phase commit* (`validate` -> `apply` -> `commit`). Jika satu daemon menolak perubahan, seluruh transaksi dibatalkan otomatis; lonjakan metrik operasional tidak pernah mengunci transaksi konfigurasi.
 - **Standar:** RFC 7950 (YANG 1.1), RFC 8342 (NMDA).
 
 ### 03. Routing Control Plane
@@ -174,6 +178,9 @@ Arsitektur ini **dikunci pada satu cabang kernel tunggal: Linux 7.3 LTS** agar p
   3. **Sinkronisasi Control Plane** (*`linux-cp`*) — Salin rute FRR zebra dan state interface ke FIB VPP secara otomatis.
   4. **Vector Forwarding** (*VPP IP4/6, NAT, SRv6*) — Lookup `mtrie`, ACL, CGNAT, MPLS pada kecepatan puluhan Mpps.
   5. **TX Burst / Punt ke Kernel** (*`memif` / TAP*) — Paket data langsung keluar; trafik kontrol di-*punt* ke kernel Linux.
+- **Kontrak Jalur Hibrida (*Green/Blue Path*, ala VyOS):**
+  - **Green Path (VPP-ke-VPP):** Trafik antar-interface yang seluruhnya dimiliki VPP/DPDK. Seluruh forwarding (`mtrie`, NAT, ACL, SRv6) tetap berada di *vector graph user-space* dengan performa *line-rate* penuh tanpa *context switch*.
+  - **Blue Path (Lintas VPP-ke-Kernel):** Trafik dari interface VPP menuju layanan *kernel-space* (seperti `Accel-PPP`, `CAKE`, `WireGuard`, atau daemon routing `FRR`/SSH) melalui `linux-cp` / `TAP` / `memif`. Jalur ini dikenai biaya *punt* dan batas performa kernel—karena itu **alokasi interface fisik VPP vs kernel wajib dipisahkan sejak desain topologi**, bukan dicampur sembarangan.
 
 ---
 
@@ -282,10 +289,29 @@ frr defaults traditional
 hostname minedge-01
 service integrated-vtysh-config
 !
-ip prefix-list PL-LOCAL-OUT seq 10 permit 203.0.113.0/24
-ip prefix-list PL-DENY-BOGON seq 10 deny 10.0.0.0/8 le 32
-ip prefix-list PL-DENY-BOGON seq 20 deny 192.168.0.0/16 le 32
+! Kebijakan RFC 8212 (fail-closed): blokir default, bogon, & CGNAT RFC 6598
+ip prefix-list PL-DENY-BOGON seq 10 deny 0.0.0.0/0
+ip prefix-list PL-DENY-BOGON seq 15 deny 0.0.0.0/8 le 32
+ip prefix-list PL-DENY-BOGON seq 20 deny 10.0.0.0/8 le 32
+ip prefix-list PL-DENY-BOGON seq 30 deny 100.64.0.0/10 le 32
+ip prefix-list PL-DENY-BOGON seq 40 deny 127.0.0.0/8 le 32
+ip prefix-list PL-DENY-BOGON seq 50 deny 169.254.0.0/16 le 32
+ip prefix-list PL-DENY-BOGON seq 60 deny 172.16.0.0/12 le 32
+ip prefix-list PL-DENY-BOGON seq 70 deny 192.168.0.0/16 le 32
+ip prefix-list PL-DENY-BOGON seq 80 deny 224.0.0.0/4 le 32
+ip prefix-list PL-DENY-BOGON seq 90 deny 240.0.0.0/4 le 32
 ip prefix-list PL-DENY-BOGON seq 100 permit 0.0.0.0/0 le 24
+!
+ip prefix-list PL-LOCAL-OUT seq 10 permit 203.0.113.0/24
+ip prefix-list PL-LOCAL-OUT seq 20 deny 0.0.0.0/0 le 32
+!
+route-map RM-BGP-IN permit 10
+ match ip address prefix-list PL-DENY-BOGON
+exit
+!
+route-map RM-BGP-OUT permit 10
+ match ip address prefix-list PL-LOCAL-OUT
+exit
 !
 bfd
  profile FAST-EDGE
@@ -293,17 +319,19 @@ bfd
   transmit-interval 300
   receive-interval 300
  exit
+exit
 !
 router bgp 64512
- bgp router-id 203.0.113.1
- neighbor 198.51.100.1 remote-as 64500
- neighbor 198.51.100.1 bfd profile FAST-EDGE
+ bgp router-id 10.255.0.1
+ neighbor 198.51.100.2 remote-as 64500
+ neighbor 198.51.100.2 bfd profile FAST-EDGE
  !
  address-family ipv4 unicast
   network 203.0.113.0/24
-  neighbor 198.51.100.1 prefix-list PL-DENY-BOGON in
-  neighbor 198.51.100.1 prefix-list PL-LOCAL-OUT out
+  neighbor 198.51.100.2 route-map RM-BGP-IN in
+  neighbor 198.51.100.2 route-map RM-BGP-OUT out
  exit-address-family
+exit
 !
 line vty
 ```
@@ -370,6 +398,8 @@ minedge/
 | **Enterprise / WISP / BNG** | `10 – 25 Gbps` | 8–16 Core (Xeon-D / EPYC) · 32–64 GB ECC RAM | Intel X710 / E810 atau NVIDIA ConnectX-6 Lx (SFP28) | Kernel + Flowtable + XDP DDoS + LibreQoS |
 | **Core / Carrier / IXP** | `40 – 100+ Gbps` | 24–64 Core Dual-NUMA · 128 GB+ ECC (`hugepages`) | Intel E810-XXV / ConnectX-6 Dx (QSFP28) / `switchdev` | FD.io VPP + DPDK + FRRouting (`linux-cp`) |
 
+> **Catatan Evolusi Switch Silicon:** `switchdev`/DSA memadai untuk *edge*, agregasi port terbatas, dan perangkat terkelola ringan. Bila **`minedge`** kelak diperluas ke *data-center top-of-rack switch* 100G–800G+, jalur abstraksi *merchant silicon* wajib mengadopsi **OCP SAI** (mengikuti pola **SONiC**).
+
 ---
 
 ## 7. Toolchain Build, Packaging & CI/CD
@@ -390,6 +420,11 @@ minedge/
 ---
 
 ## 8. Peta Jalan Pembangunan (4 Fase / ±24 Minggu)
+
+### Kunci Cakupan MVP (Anti-*Scope Creep*)
+
+- **Profil 1 — MVP Wajib (Edge / BNG Kernel-Only, Fase 01–04):** Selesaikan dan stabilkan `nftables`, `CAKE`/`LibreQoS`, `FRR`, `Kea`, `Unbound`, `Accel-PPP` + `FreeRADIUS`, `strongSwan`/`WireGuard`, `openNDS`, `Sysrepo`/YANG + *high-frequency state bus*, HA `Keepalived`, dan *image immutable* A/B **hingga lulus uji produksi**.
+- **Profil 2 — Ekspansi Lanjutan (Pasca-MVP):** Aktifkan **Jalur C (`FD.io VPP + DPDK` dengan pemisahan *Green/Blue Path*)**, *controller* Wi-Fi terpadu (`hostapd`/OpenWrt), serta opsi **OCP SAI** hanya setelah Profil 1 benar-benar stabil.
 
 ### Fase 01: Pondasi OS & Data Plane Dasar (Minggu 1–4)
 - **Target:** Stabilkan instalasi Debian + Kernel **Linux 7.3 LTS**, tuning `sysctl`, bridge VLAN-aware, serta `nftables` + flowtable.

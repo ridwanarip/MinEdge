@@ -1,0 +1,64 @@
+# minedge — Rencana Alokasi Alamat, VLAN & ASN (Langkah 0.1)
+# Hindari bentrok RFC 1918 pelanggan dengan memakai CGNAT RFC 6598 (100.64.0.0/10).
+
+project: minedge
+kernel_target: "7.3-lts"
+profile: "profil-1-kernel-only"
+
+asn:
+  local: 64512
+  upstream_lab: 64500
+
+loopbacks:
+  ipv4_pool: "10.255.0.0/24"
+  minedge_01:
+    ipv4: "10.255.0.1/32"
+    ipv6: "2001:db8:ffff::1/128"
+    role: "BGP router-id, RADIUS nas-ip-address, gNMI/NETCONF source"
+
+management:
+  vlan_id: 10
+  name: "mgmt-oob"
+  ipv4: "10.250.0.0/24"
+  ipv6: "2001:db8:fa::/64"
+  notes: "Akses SSH key-only, NETCONF (830), RESTCONF (443), gNMI (9339), CoA allowlist"
+
+vlans:
+  - id: 10
+    name: "mgmt-oob"
+    purpose: "Manajemen out-of-band / in-band admin"
+  - id: 20
+    name: "ha-heartbeat"
+    purpose: "Link fisik khusus Keepalived VRRP + conntrackd"
+    ipv4: "10.250.20.0/30"
+  - id: 100
+    name: "transit-upstream"
+    purpose: "Peering eBGP + BFD ke upstream ISP"
+    ipv4: "198.51.100.0/30"
+    ipv6: "2001:db8:100::/126"
+  - id: 200
+    name: "bng-subscribers"
+    purpose: "VLAN akses pelanggan PPPoE/IPoE (dikecualikan dari nftables flowtable)"
+  - id: 300
+    name: "hotspot-captive"
+    purpose: "Segmen openNDS captive portal"
+    ipv4: "10.251.0.0/22"
+
+subscriber_pools:
+  cgnat_ipv4:
+    prefix: "100.64.0.0/16"
+    rfc: "RFC 6598"
+    flowtable_bypass: false
+    notes: "Wajib dikecualikan dari nftables flowtable bila di-shape oleh CAKE/LibreQoS"
+  ipv6_pd:
+    global_block: "2001:db8:1000::/40"
+    delegation_size: 56
+    wan_link_size: 64
+
+aaa:
+  radius_servers:
+    - "10.250.0.50"
+  acct_interim_interval_sec: 300
+  coa_udp_port: 3799
+  coa_allowlist_cidrs:
+    - "10.250.0.50/32"

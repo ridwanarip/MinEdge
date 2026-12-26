@@ -1,0 +1,180 @@
+module minedge-services {
+  yang-version 1.1;
+  namespace "urn:minedge:params:xml:ns:yang:minedge-services";
+  prefix me-svc;
+
+  import ietf-inet-types {
+    prefix inet;
+  }
+
+  organization
+    "minedge Project";
+
+  description
+    "Model YANG 1.1 untuk layanan non-standar minedge (Profil 1: Edge/BNG
+     Kernel-Only di atas Linux 7.3 LTS). Hanya menyimpan konfigurasi
+     transaksional (low-frequency) pada Sysrepo; counter paket dan ribuan
+     status sesi aktif dialirkan terpisah melalui high-frequency state bus
+     (pub/sub / eBPF ringbuf -> gNMI).";
+
+  revision 2026-12-26 {
+    description
+      "Draf awal Langkah 0 untuk Accel-PPP, QoS CAKE/LibreQoS, Kea, dan openNDS.";
+  }
+
+  typedef qos-engine-type {
+    type enumeration {
+      enum none {
+        description "Tanpa traffic shaping.";
+      }
+      enum cake {
+        description "tc CAKE + IFB untuk cabang/edge (< 500 pelanggan).";
+      }
+      enum accel-shaper {
+        description "Limiter bawaan Accel-PPP per sesi PPPoE/IPoE.";
+      }
+      enum libreqos {
+        description "LibreQoS eBPF + CAKE multi-core untuk ISP (> 500 pelanggan).";
+      }
+    }
+    description
+      "Pemilik tunggal traffic shaping untuk mencegah double shaping.";
+  }
+
+  container minedge-services {
+    description "Konfigurasi layanan edge & broadband minedge.";
+
+    container fastpath {
+      description "Kebijakan nftables flowtable fast-path.";
+      leaf flowtable-enabled {
+        type boolean;
+        default false;
+        must "not(. = 'true' and count(../bypass-devices) = 0)" {
+          error-message
+            "Wajib tentukan interface fisik non-shaped pada bypass-devices saat flowtable aktif.";
+        }
+        description
+          "Jangan aktifkan untuk trafik pelanggan yang di-shape oleh CAKE/accel-shaper/LibreQoS.";
+      }
+      leaf-list bypass-devices {
+        type string;
+        description
+          "Hanya isi interface fisik (bukan virtual pppoe-*) bila flowtable aktif.";
+      }
+    }
+
+    container qos {
+      description "Kebijakan tunggal QoS & anti-bufferbloat.";
+      leaf engine {
+        type qos-engine-type;
+        default cake;
+        must "not(. = 'libreqos' and ../../fastpath/flowtable-enabled = 'true')" {
+          error-message
+            "Konflik logika bisnis: matikan flowtable global saat menggunakan LibreQoS.";
+        }
+        must "not((. = 'cake' or . = 'accel-shaper') and ../../fastpath/flowtable-enabled = 'true' and ../../bng/enabled = 'true')" {
+          error-message
+            "Konflik logika bisnis: trafik pelanggan BNG yang di-shape tidak boleh melewati flowtable.";
+        }
+      }
+      leaf default-rtt-ms {
+        type uint16 {
+          range "1..500";
+        }
+        units "milliseconds";
+        default 20;
+      }
+    }
+
+    container bng {
+      description "Layanan Broadband Network Gateway (Accel-PPP + FreeRADIUS).";
+      leaf enabled {
+        type boolean;
+        default false;
+        must "not(. = 'true' and count(../radius/server-ip) = 0)" {
+          error-message
+            "Konfigurasi tidak valid: minimal satu radius server-ip wajib diisi saat BNG aktif.";
+        }
+      }
+      leaf access-vlan {
+        type uint16 {
+          range "1..4094";
+        }
+        default 200;
+      }
+      leaf cgnat-pool {
+        type inet:ipv4-prefix;
+        default "100.64.0.0/16";
+        description
+          "Wajib berada di dalam rentang RFC 6598 (100.64.0.0/10); adapter Sysrepo memvalidasi subnet & overlap sebelum commit.";
+      }
+      leaf ipv6-pd-block {
+        type inet:ipv6-prefix;
+        default "2001:db8:1000::/40";
+      }
+      leaf ipv6-pd-size {
+        type uint8 {
+          range "48..64";
+        }
+        default 56;
+      }
+
+      container radius {
+        description "Integrasi AAA FreeRADIUS & RFC 5176 CoA.";
+        leaf-list server-ip {
+          type inet:ip-address;
+          description "Alamat server RADIUS (auth/acct).";
+        }
+        leaf acct-interim-interval {
+          type uint32 {
+            range "60..3600";
+          }
+          units "seconds";
+          default 300;
+          description "Wajib aktif agar akuntansi >4 GB (Gigawords) akurat.";
+        }
+        leaf coa-enabled {
+          type boolean;
+          default true;
+          must "not(. = 'true' and ../../enabled = 'true' and count(../coa-allowlist) = 0)" {
+            error-message
+              "Celah keamanan: coa-allowlist wajib diisi saat BNG & CoA (UDP 3799) aktif.";
+          }
+        }
+        leaf coa-udp-port {
+          type inet:port-number;
+          default 3799;
+        }
+        leaf-list coa-allowlist {
+          type inet:ip-prefix;
+          description "Batasi sumber CoA/Disconnect hanya ke IP server billing/RADIUS.";
+        }
+      }
+    }
+
+    container dhcp {
+      description "Ringkasan layanan ISC Kea DHCPv4/v6.";
+      leaf enabled {
+        type boolean;
+        default true;
+      }
+      leaf ddns-sync {
+        type boolean;
+        default true;
+        description "Sinkronisasi lease ke DNS lokal (Unbound).";
+      }
+    }
+
+    container hotspot {
+      description "Captive portal openNDS (RFC 8952) terhubung ke FreeRADIUS.";
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+      leaf interface {
+        type string;
+        default "br-lan.300";
+      }
+    }
+  }
+}
