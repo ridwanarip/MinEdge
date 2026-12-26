@@ -60,25 +60,63 @@ else
   skip_or_fail "PyYAML belum terpasang (validasi configs/ipam/plan.yaml dilewati)"
 fi
 
-if command -v nft >/dev/null 2>&1; then
-  NFT_CMD='ip link add eth0 type dummy 2>/dev/null || true; ip link add eth1 type dummy 2>/dev/null || true; nft -c -f configs/nftables/minedge.nft 2>&1'
-  if [[ "$(id -u)" -eq 0 ]]; then
-    if command -v unshare >/dev/null 2>&1; then
-      unshare -rn sh -c "${NFT_CMD}" || { echo "[FAIL] nft -c -f gagal (root/unshare)" >&2; exit 1; }
+run_nft_check() {
+  local prefix=()
+  if [[ "$(id -u)" -ne 0 ]]; then
+    if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+      prefix=(sudo -n)
     else
-      nft -c -f configs/nftables/minedge.nft 2>&1 || { echo "[FAIL] nft -c -f gagal (root)" >&2; exit 1; }
+      skip_or_fail "nft membutuhkan CAP_NET_ADMIN/sudo untuk validasi -c"
+      return 0
     fi
-    echo "[OK]   nft -c -f configs/nftables/minedge.nft"
-  elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-    if command -v unshare >/dev/null 2>&1; then
-      sudo -n unshare -rn sh -c "${NFT_CMD}" || { echo "[FAIL] nft -c -f gagal (sudo/unshare)" >&2; exit 1; }
-    else
-      sudo -n nft -c -f configs/nftables/minedge.nft 2>&1 || { echo "[FAIL] nft -c -f gagal (sudo)" >&2; exit 1; }
-    fi
-    echo "[OK]   nft -c -f configs/nftables/minedge.nft"
-  else
-    skip_or_fail "nft membutuhkan CAP_NET_ADMIN/sudo untuk validasi -c"
   fi
+
+  local ns="minedge-ci-$$"
+  local out=""
+  local rc=0
+
+  if command -v ip >/dev/null 2>&1 && "${prefix[@]}" ip netns add "${ns}" >/dev/null 2>&1; then
+    "${prefix[@]}" ip netns exec "${ns}" ip link add eth0 type dummy 2>&1 || echo "[WARN] gagal membuat dummy eth0 di netns ${ns}" >&2
+    "${prefix[@]}" ip netns exec "${ns}" ip link add eth1 type dummy 2>&1 || echo "[WARN] gagal membuat dummy eth1 di netns ${ns}" >&2
+    "${prefix[@]}" ip netns exec "${ns}" ip link set eth0 up 2>&1 || true
+    "${prefix[@]}" ip netns exec "${ns}" ip link set eth1 up 2>&1 || true
+    if out="$("${prefix[@]}" ip netns exec "${ns}" nft -c -f configs/nftables/minedge.nft 2>&1)"; then
+      echo "[OK]   nft -c -f configs/nftables/minedge.nft"
+    else
+      rc=$?
+      echo "[FAIL] nft -c -f gagal di netns ${ns} (rc=${rc}, $(nft --version 2>/dev/null || echo 'nft unknown')):" >&2
+      [[ -n "${out}" ]] && echo "${out}" >&2
+    fi
+    "${prefix[@]}" ip netns del "${ns}" >/dev/null 2>&1 || true
+    return "${rc}"
+  fi
+
+  if command -v unshare >/dev/null 2>&1; then
+    local nft_cmd='ip link add eth0 type dummy 2>&1 || true; ip link add eth1 type dummy 2>&1 || true; ip link set eth0 up 2>&1 || true; ip link set eth1 up 2>&1 || true; nft -c -f configs/nftables/minedge.nft 2>&1'
+    if out="$("${prefix[@]}" unshare -n sh -c "${nft_cmd}" 2>&1)"; then
+      echo "[OK]   nft -c -f configs/nftables/minedge.nft"
+      return 0
+    else
+      rc=$?
+      echo "[FAIL] nft -c -f gagal via unshare -n (rc=${rc}, $(nft --version 2>/dev/null || echo 'nft unknown')):" >&2
+      [[ -n "${out}" ]] && echo "${out}" >&2
+      return "${rc}"
+    fi
+  fi
+
+  if out="$("${prefix[@]}" nft -c -f configs/nftables/minedge.nft 2>&1)"; then
+    echo "[OK]   nft -c -f configs/nftables/minedge.nft"
+    return 0
+  else
+    rc=$?
+    echo "[FAIL] nft -c -f gagal (rc=${rc}, $(nft --version 2>/dev/null || echo 'nft unknown')):" >&2
+    [[ -n "${out}" ]] && echo "${out}" >&2
+    return "${rc}"
+  fi
+}
+
+if command -v nft >/dev/null 2>&1; then
+  run_nft_check || exit 1
 else
   skip_or_fail "nft belum terpasang"
 fi

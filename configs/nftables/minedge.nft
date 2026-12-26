@@ -70,7 +70,7 @@ table inet minedge {
         type filter hook input priority filter; policy drop;
 
         iif "lo" accept
-        ct state established, related accept
+        ct state established,related accept
         ct state invalid drop
 
         # ICMPv4 & ICMPv6 ND/PMTUD esensial (wajib agar IPv6 tidak rusak)
@@ -118,7 +118,7 @@ table inet minedge {
         iifname $CORE_IF oifname $WAN_IF ip saddr != @shaped_pools_v4 ip daddr != @shaped_pools_v4 ip protocol { tcp, udp } ct state established flow add @fasttrack_transit
         iifname $WAN_IF oifname $CORE_IF ip saddr != @shaped_pools_v4 ip daddr != @shaped_pools_v4 ip protocol { tcp, udp } ct state established flow add @fasttrack_transit
 
-        ct state established, related accept
+        ct state established,related accept
         ct state invalid drop
 
         ip saddr @blocked_ipv4 drop
