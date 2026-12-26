@@ -24,6 +24,8 @@ Dokumen ini berisi urutan kerja praktis langkah demi langkah dari hari pertama h
 
 > **Aturan Logika Bisnis Kritis #1 — Jangan Campur Flowtable dengan QoS:** *Fast-path* `nftables flowtable` melompati `tc` (`CAKE` / `HTB`) dan pelacakan paket granular. Trafik pelanggan yang dibatasi bandwidth **wajib dikecualikan** dari `flowtable` (atau matikan `flowtable` global pada node khusus `LibreQoS`).
 
+> **Aturan Cakupan MVP — Profil 1 Dulu, Profil 2 Belakangan:** Langkah 0–10 wajib diselesaikan sebagai **Profil 1 (Edge / BNG Kernel-Only)** hingga lulus uji produksi. **Profil 2** (`FD.io VPP + DPDK` dengan kontrak **Green Path** VPP-ke-VPP / **Blue Path** VPP-ke-kernel, *controller* Wi-Fi `hostapd`/OpenWrt, dan opsi **OCP SAI**) **ditunda pasca-MVP** agar tidak terjadi *scope creep*.
+
 ---
 
 ## Langkah 0 — Persiapan Repositori, Lab & Rencana Alokasi Alamat

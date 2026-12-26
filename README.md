@@ -25,6 +25,38 @@ node preview.mjs
 - `topologies/lab-bgp-bfd.clab.yml` — Topologi `Containerlab` dengan tag image tetap.
 - `tests/test_bgp_bfd.py` — Uji regresi `pytest` berbasis output JSON FRR.
 
+## Langkah 1 — Kernel Build & Verifikasi Host
+
+- `kernel/build-kernel.sh` — Otomasi build paket `.deb` kernel **Linux 7.3 LTS** (`merge_config.sh`, `clang`/`lld`/`pahole`, dukungan `--dry-run`).
+- `scripts/verify-host.sh` — Verifikasi `uname -r`, BTF (`/sys/kernel/btf/vmlinux`), `sysctl`, flag Kconfig, dan opsional baseline `--iperf-server`.
+
+```bash
+./kernel/build-kernel.sh --source-dir /path/to/linux-7.3 --dry-run
+./scripts/verify-host.sh
+```
+
+## Langkah 2 — Data Plane (`nftables`, Bridge VLAN, `CAKE`)
+
+- `configs/nftables/minedge.nft` — Firewall *policy drop*, named sets O(1), ICMPv6 ND/PMTUD, TCP MSS clamping, allowlist UDP `3799` (CoA), dan `flowtable` transit yang mengecualikan trafik CGNAT/BNG/`pppoe-*`.
+- `configs/network/10-minedge-bridge.sh` — Konfigurasi idempoten *single VLAN-aware bridge* `br-lan` (VLAN `10`, `200`, `300`).
+- `scripts/apply-cake.sh` — Pembentukan trafik `CAKE` + `IFB` (egress/ingress) dengan guard otomatis agar tidak bertumpuk dengan `LibreQoS` (`lqosd`).
+
+```bash
+nft -c -f configs/nftables/minedge.nft
+TRUNK_IF=eth2 sudo ./configs/network/10-minedge-bridge.sh
+WAN=eth0 UP_RATE=100mbit DOWN_RATE=100mbit sudo ./scripts/apply-cake.sh
+```
+
+## Validator Kontrak IPAM / CGNAT / CoA / Fast-Path
+
+- `adapters/validator/validate_contract.py` — Validator kebijakan *fail-closed* (kunci kernel `7.3-lts`, kunci MVP `profil-1-kernel-only`, CGNAT dalam RFC 6598, deteksi *overlap* IPv4/IPv6, ukuran IPv6 PD, allowlist CoA non-kosong & non-`/0`, anti-konflik `flowtable` vs QoS/`pppoe-*`).
+- `tests/test_validator.py` — Suite `unittest` (14 kasus uji).
+
+```bash
+python3 -m unittest tests/test_validator.py -v
+python3 adapters/validator/validate_contract.py --yaml configs/ipam/plan.yaml
+```
+
 ## Menjalankan Uji Lab (di mesin dengan Docker & Containerlab)
 
 ```bash
@@ -32,3 +64,4 @@ containerlab deploy -t topologies/lab-bgp-bfd.clab.yml
 pytest tests/test_bgp_bfd.py
 containerlab destroy -t topologies/lab-bgp-bfd.clab.yml --cleanup
 ```
+
