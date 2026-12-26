@@ -57,6 +57,30 @@ python3 -m unittest tests/test_validator.py -v
 python3 adapters/validator/validate_contract.py --yaml configs/ipam/plan.yaml
 ```
 
+## Langkah 3 — Routing Control Plane (`FRRouting` + `BFD`)
+
+- `adapters/validator/check_frr_policy.py` — Auditor statis RFC 8212 (tolak `no bgp ebgp-requires-policy`, wajib blokir `0.0.0.0/0` & `100.64.0.0/10`, wajib `route-map` in/out & `bfd profile`).
+- `tests/test_bgp_bfd.py` — Uji `Containerlab`/`pytest` termasuk failover BFD `< 2.5s` dan pemulihan sesi.
+
+## Langkah 4 — Layanan IP Inti (`Chrony`, `Unbound`, `ISC Kea 3.x`)
+
+- `configs/chrony/chrony.conf` — Sinkronisasi NTP hanya untuk subnet internal.
+- `configs/unbound/minedge.conf` — Resolver rekursif dengan DNSSEC, `qname-minimisation`, dan `access-control` anti-*open resolver*.
+- `configs/kea/kea-dhcp4.conf` & `kea-dhcp6.conf` — JSON **Kea 3.x** (`control-sockets` list, `id` subnet wajib, parameter DDNS di scope global).
+
+## Langkah 5 — BNG, AAA & Billing (`Accel-PPP`, `FreeRADIUS`, Gigawords)
+
+- `configs/accel-ppp/accel-ppp.conf` — Dual-stack `PPPoE`/`IPoE`, MTU `1492`, `/56` PD, 2 server RADIUS redundan, `acct-interim-interval=300` + `jitter=60`, `dae-server` terikat ke IP manajemen `10.250.0.1:3799`.
+- `configs/freeradius/clients.conf` — Template NAS dengan mitigasi *BlastRADIUS* (`require_message_authenticator = yes`).
+- `configs/freeradius/sql_gigawords_view.sql` — View SQL 64-bit anti-bug kuota >4 GB & kolom IPv6 PD.
+- `adapters/billing/accounting.py` — Kalkulator byte RFC 2869 Gigawords & builder CoA RFC 5176 aman (wajib `Acct-Session-Id`/`Framed-IP-Address`).
+- `tests/test_steps_3_4_5.py` — Suite `unittest` (13 kasus uji).
+
+```bash
+python3 adapters/validator/check_frr_policy.py configs/frr/minedge-01.conf
+python3 -m unittest tests/test_steps_3_4_5.py -v
+```
+
 ## Menjalankan Uji Lab (di mesin dengan Docker & Containerlab)
 
 ```bash

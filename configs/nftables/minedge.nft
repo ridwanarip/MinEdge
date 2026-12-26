@@ -41,7 +41,7 @@ table inet minedge {
     set coa_allowlist_v4 {
         type ipv4_addr
         flags interval
-        elements = { 10.250.0.50/32 }
+        elements = { 10.250.0.50/32, 10.250.0.51/32 }
     }
 
     set coa_allowlist_v6 {
@@ -90,9 +90,11 @@ table inet minedge {
         # Layanan manajemen: hanya dari VLAN manajemen & allowlist
         iifname $MGMT_IF ip saddr @mgmt_allowlist_v4 tcp dport { 22, 443, 830, 9339 } accept
 
-        # Layanan DNS/DHCP dari segmen internal
-        iifname { $MGMT_IF, $HOTSPOT_IF } udp dport { 53, 67, 68 } accept
-        iifname { $MGMT_IF, $HOTSPOT_IF } tcp dport 53 accept
+        # Layanan DNS/DHCPv4/DHCPv6-PD/NTP dari segmen internal & pelanggan BNG (sesuai Kea, Unbound, Chrony, Accel-PPP)
+        iifname { $MGMT_IF, $HOTSPOT_IF, $BNG_IF, "ppp*", "ipoe*" } udp dport { 53, 123 } accept
+        iifname { $MGMT_IF, $HOTSPOT_IF, $BNG_IF, "ppp*", "ipoe*" } tcp dport 53 accept
+        iifname { $MGMT_IF, $HOTSPOT_IF, $BNG_IF } udp dport { 67, 68 } accept
+        iifname { $MGMT_IF, $BNG_IF, "ppp*", "ipoe*" } udp dport 547 accept
     }
 
     chain forward {
@@ -104,7 +106,7 @@ table inet minedge {
         # Anti-spoofing (BCP 38) pada sisi akses karena rp_filter=0 untuk asymmetric BGP/VRF
         iifname $HOTSPOT_IF ip saddr != $HOTSPOT_POOL_V4 drop
         iifname $BNG_IF ip saddr != $CGNAT_POOL_V4 drop
-        iifname "ppp*" ip saddr != $CGNAT_POOL_V4 drop
+        iifname { "ppp*", "ipoe*" } ip saddr != $CGNAT_POOL_V4 drop
 
         # Fast-path HANYA untuk trafik transit non-CGNAT, non-Hotspot & non-BNG
         iifname $CORE_IF oifname $WAN_IF ip saddr != @shaped_pools_v4 ip daddr != @shaped_pools_v4 ip protocol { tcp, udp } ct state established flow add @fasttrack_transit
@@ -118,7 +120,7 @@ table inet minedge {
 
         # Kebijakan forwarding eksplisit (antar-pelanggan tetap terblokir policy drop)
         iifname $BNG_IF oifname $WAN_IF accept
-        iifname "ppp*" oifname $WAN_IF accept
+        iifname { "ppp*", "ipoe*" } oifname $WAN_IF accept
         iifname $HOTSPOT_IF oifname $WAN_IF accept
         iifname $CORE_IF oifname $WAN_IF accept
         iifname $WAN_IF oifname $CORE_IF accept

@@ -58,7 +58,9 @@ subscriber_pools:
 aaa:
   radius_servers:
     - "10.250.0.50"
+    - "10.250.0.51"
   acct_interim_interval_sec: 300
   coa_udp_port: 3799
   coa_allowlist_cidrs:
     - "10.250.0.50/32"
+    - "10.250.0.51/32"
