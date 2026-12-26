@@ -61,19 +61,19 @@ else
 fi
 
 if command -v nft >/dev/null 2>&1; then
-  NFT_CMD='ip link add eth0 type dummy 2>/dev/null || true; ip link add eth1 type dummy 2>/dev/null || true; nft -c -f configs/nftables/minedge.nft'
+  NFT_CMD='ip link add eth0 type dummy 2>/dev/null || true; ip link add eth1 type dummy 2>/dev/null || true; nft -c -f configs/nftables/minedge.nft 2>&1'
   if [[ "$(id -u)" -eq 0 ]]; then
     if command -v unshare >/dev/null 2>&1; then
-      unshare -rn sh -c "${NFT_CMD}"
+      unshare -rn sh -c "${NFT_CMD}" || { echo "[FAIL] nft -c -f gagal (root/unshare)" >&2; exit 1; }
     else
-      nft -c -f configs/nftables/minedge.nft
+      nft -c -f configs/nftables/minedge.nft 2>&1 || { echo "[FAIL] nft -c -f gagal (root)" >&2; exit 1; }
     fi
     echo "[OK]   nft -c -f configs/nftables/minedge.nft"
   elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
     if command -v unshare >/dev/null 2>&1; then
-      sudo -n unshare -rn sh -c "${NFT_CMD}"
+      sudo -n unshare -rn sh -c "${NFT_CMD}" || { echo "[FAIL] nft -c -f gagal (sudo/unshare)" >&2; exit 1; }
     else
-      sudo -n nft -c -f configs/nftables/minedge.nft
+      sudo -n nft -c -f configs/nftables/minedge.nft 2>&1 || { echo "[FAIL] nft -c -f gagal (sudo)" >&2; exit 1; }
     fi
     echo "[OK]   nft -c -f configs/nftables/minedge.nft"
   else
