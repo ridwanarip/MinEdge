@@ -1,14 +1,31 @@
-// MinEdge OS — Web Admin UI Client Application (Vanilla ESM, Zero InnerHTML XSS)
+// MinEdge OS — Web Admin UI Client Application (RouteMesh Network Theme + Network Font Pairing)
 
-const NAV_ITEMS = [
-  { id: 'overview', label: 'Ringkasan Sistem' },
-  { id: 'interfaces', label: 'Antarmuka & VLAN' },
-  { id: 'firewall', label: 'Firewall & XDP' },
-  { id: 'services', label: 'Layanan & VPN' },
-  { id: 'routing', label: 'Routing & HA' },
-  { id: 'commit', label: 'Transaksi & Artefak' },
-  { id: 'cli', label: 'Terminal CLI' },
+const NAV_GROUPS = [
+  {
+    title: 'MONITORING & DIAGNOSTIK',
+    items: [
+      { id: 'overview', label: 'Overview', icon: 'activity' },
+      { id: 'commit', label: 'Transaksi & Artefak', icon: 'layers' },
+      { id: 'cli', label: 'Terminal CLI', icon: 'terminal' },
+    ],
+  },
+  {
+    title: 'ROUTING & ANTARMUKA',
+    items: [
+      { id: 'interfaces', label: 'Antarmuka & VLAN', icon: 'network' },
+      { id: 'routing', label: 'Routing & HA', icon: 'route' },
+    ],
+  },
+  {
+    title: 'SECURITY & POLICY',
+    items: [
+      { id: 'firewall', label: 'Firewall & XDP', icon: 'shield' },
+      { id: 'services', label: 'Layanan & VPN', icon: 'globe' },
+    ],
+  },
 ];
+
+const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 const ROLES = [
   { value: 'super-admin', label: 'super-admin (Akses Penuh)' },
@@ -39,6 +56,38 @@ const state = {
   cliCmdIndex: -1,
   theme: 'light',
 };
+
+const ICON_PATHS = {
+  activity: ['M22 12h-4l-3 9L9 3l-3 9H2'],
+  layers: ['M12 2 2 7l10 5 10-5-10-5Z', 'M2 17l10 5 10-5', 'M2 12l10 5 10-5'],
+  terminal: ['m4 17 6-6-6-6', 'M12 19h8'],
+  network: ['M9 3h6v6H9z', 'M3 15h6v6H3z', 'M15 15h6v6h-6z', 'M12 9v3', 'M6 15v-3h12v3'],
+  route: ['M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M8 17h7a3 3 0 0 0 0-6h-6a3 3 0 0 1 0-6h7'],
+  shield: ['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z'],
+  globe: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z', 'M2 12h20', 'M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z'],
+  doc: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z', 'M14 2v6h6', 'M8 13h8', 'M8 17h8'],
+  moon: ['M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'],
+  sun: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z', 'M12 2v2', 'M12 20v2', 'm4.93 4.93 1.41 1.41', 'm17.66 17.66 1.41 1.41', 'M2 12h2', 'M20 12h2', 'm6.34 17.66-1.41 1.41', 'm19.07 4.93-1.41 1.41'],
+  logout: ['M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4', 'm16 17 5-5-5-5', 'M21 12H9'],
+};
+
+function iconSvg(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.75');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'nav-icon');
+  for (const d of ICON_PATHS[name] || ICON_PATHS.activity) {
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', d);
+    svg.appendChild(p);
+  }
+  return svg;
+}
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -235,7 +284,7 @@ function renderAuthView(root) {
   }
 
   const noticeEl = state.notice
-    ? el('div', { className: `banner banner-${state.notice.kind}`, role: 'alert' }, state.notice.text)
+    ? el('div', { className: `banner banner-${state.notice.kind}`, role: 'alert' }, el('span', { className: 'banner-text', textContent: state.notice.text }))
     : null;
 
   root.appendChild(
@@ -268,13 +317,15 @@ function renderAuthView(root) {
           el('a', { href: '/docs', textContent: 'Buka Dokumentasi Arsitektur' }),
           el('button', {
             type: 'button',
-            className: 'btn btn-sm',
-            textContent: state.theme === 'dark' ? 'Mode Terang' : 'Mode Gelap',
+            className: 'theme-btn',
             onClick: () => {
               applyTheme(state.theme === 'dark' ? 'light' : 'dark');
               render();
             },
-          }),
+          }, [
+            iconSvg(state.theme === 'dark' ? 'sun' : 'moon'),
+            el('span', { textContent: state.theme === 'dark' ? 'Terang' : 'Gelap' }),
+          ]),
         ]),
       ]),
     ])
@@ -285,10 +336,18 @@ function renderTopbar(snap) {
   const activeNav = NAV_ITEMS.find((n) => n.id === state.activeTab) || NAV_ITEMS[0];
   const canWrite = !['sec-auditor', 'telemetry-ro'].includes(state.user?.role);
 
+  const syncStateEl = snap.hasPendingConfirm
+    ? el('span', { className: 'topbar-state-warn', textContent: 'Pending Confirm' })
+    : !snap.candidateValidation.ok
+      ? el('span', { className: 'topbar-state-err', textContent: 'Validasi Error' })
+      : snap.hasChanges
+        ? el('span', { className: 'topbar-state-warn', textContent: `${snap.diff.length} Perubahan` })
+        : el('span', { className: 'topbar-state-ok', textContent: 'Datastore Sinkron' });
+
   const primaryCta = snap.hasPendingConfirm
     ? el('button', {
         type: 'button',
-        className: 'btn btn-primary topbar-cta',
+        className: 'btn btn-primary',
         disabled: !canWrite,
         textContent: 'Konfirmasi Commit',
         onClick: async () => {
@@ -304,7 +363,7 @@ function renderTopbar(snap) {
       })
     : el('button', {
         type: 'button',
-        className: 'btn btn-primary topbar-cta',
+        className: 'btn btn-primary',
         disabled: !canWrite,
         textContent: snap.hasChanges ? 'Commit Perubahan' : 'Validasi & Commit',
         onClick: () => {
@@ -314,31 +373,38 @@ function renderTopbar(snap) {
       });
 
   return el('header', { className: 'topbar' }, [
-    el('div', { className: 'topbar-inner' }, [
-      el('a', {
-        href: '#overview',
-        className: 'topbar-breadcrumb',
-        textContent: `MinEdge OS / ${activeNav.label}`,
-        onClick: (e) => {
-          e.preventDefault();
-          state.activeTab = 'overview';
+    el('a', {
+      href: '#overview',
+      className: 'topbar-breadcrumb',
+      onClick: (e) => {
+        e.preventDefault();
+        state.activeTab = 'overview';
+        render();
+      },
+    }, [
+      el('span', { className: 'crumb-root', textContent: 'MinEdge' }),
+      el('span', { className: 'crumb-sep', textContent: '/' }),
+      el('span', { className: 'crumb-active', textContent: activeNav.label }),
+    ]),
+    el('div', { className: 'topbar-right' }, [
+      el('div', { className: 'topbar-status-meta' }, [
+        el('span', { textContent: state.user.role }),
+        el('span', { 'aria-hidden': 'true', textContent: '·' }),
+        syncStateEl,
+        el('span', { 'aria-hidden': 'true', textContent: '·' }),
+        el('span', { textContent: `Rev #${snap.revision}` }),
+      ]),
+      el('button', {
+        type: 'button',
+        className: 'theme-btn',
+        'aria-label': state.theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap',
+        onClick: () => {
+          applyTheme(state.theme === 'dark' ? 'light' : 'dark');
           render();
         },
-      }),
-      el('nav', { className: 'topbar-nav', 'aria-label': 'Tautan cepat sistem' }, [
-        el('a', {
-          href: '#overview',
-          className: 'topbar-link active',
-          textContent: 'Konsol',
-          onClick: (e) => {
-            e.preventDefault();
-            state.activeTab = 'overview';
-            render();
-          },
-        }),
-        el('a', { href: '/docs', className: 'topbar-link', textContent: 'Dokumen' }),
-        el('a', { href: '/docs?doc=yang', className: 'topbar-link', textContent: 'Skema YANG' }),
-        el('a', { href: '/docs?doc=runbook', className: 'topbar-link', textContent: 'Runbook Lab' }),
+      }, [
+        iconSvg(state.theme === 'dark' ? 'sun' : 'moon'),
+        el('span', { textContent: state.theme === 'dark' ? 'Terang' : 'Gelap' }),
       ]),
       primaryCta,
     ]),
@@ -382,11 +448,11 @@ function renderSidebar(snap) {
           ),
         ]),
         el('div', { className: 'field' }, [
-          el('label', { for: 'switchRolePass', textContent: 'Kata Sandi (wajib saat naik hak akses)' }),
+          el('label', { for: 'switchRolePass', textContent: 'Kata Sandi (wajib naik akses)' }),
           el('input', {
             id: 'switchRolePass',
             type: 'password',
-            placeholder: 'Opsional saat turun hak akses',
+            placeholder: 'Opsional saat turun akses',
             onInput: (e) => { switchPasscode = e.target.value; },
           }),
         ]),
@@ -395,68 +461,96 @@ function renderSidebar(snap) {
     : null;
 
   return el('aside', { className: 'sidebar', 'aria-label': 'Menu modul router' }, [
-    el('div', {}, [
-      el('p', { className: 'sidebar-group-title', textContent: 'Manajemen Router' }),
-      el(
-        'nav',
-        { className: 'nav-list', 'aria-label': 'Navigasi modul konsol' },
-        NAV_ITEMS.map((item) => {
-          let count = '';
-          if (item.id === 'interfaces') count = String((snap.candidate.interfaces ?? []).length);
-          if (item.id === 'firewall') count = String((snap.candidate['minedge-firewall:firewall']?.['zone-policy'] ?? []).length);
-          if (item.id === 'commit' && snap.diff.length > 0) count = `${snap.diff.length}*`;
-          return el('button', {
-            type: 'button',
-            className: `nav-btn ${state.activeTab === item.id ? 'active' : ''}`,
-            onClick: () => {
-              state.activeTab = item.id;
-              render();
-            },
-          }, [
-            el('span', { textContent: item.label }),
-            count ? el('span', { className: 'nav-count', textContent: count }) : null,
-          ]);
-        })
-      ),
-    ]),
-    el('div', { className: 'sidebar-footer' }, [
-      el('div', { className: 'session-meta' }, [
-        el('div', { textContent: `Operator: ${state.user.username}` }),
-        el('div', { className: 'session-meta-sub mono', textContent: `Peran: ${state.user.role} · Rev #${snap.revision}` }),
-      ]),
-      el('button', {
-        type: 'button',
-        className: 'btn btn-sm',
-        textContent: state.roleSwitcherOpen ? 'Tutup Pengalih Peran' : 'Ganti Peran RBAC',
-        onClick: () => {
-          state.roleSwitcherOpen = !state.roleSwitcherOpen;
+    el('div', { className: 'sidebar-brand-bar' }, [
+      el('a', {
+        href: '#overview',
+        className: 'sidebar-brand',
+        textContent: 'MinEdge',
+        onClick: (e) => {
+          e.preventDefault();
+          state.activeTab = 'overview';
           render();
         },
       }),
-      roleBox,
-      el('div', { className: 'sidebar-actions' }, [
-        el('button', {
-          type: 'button',
-          className: 'btn btn-sm',
-          textContent: state.theme === 'dark' ? 'Terang' : 'Gelap',
-          onClick: () => {
-            applyTheme(state.theme === 'dark' ? 'light' : 'dark');
-            render();
-          },
-        }),
-        el('button', {
-          type: 'button',
-          className: 'btn btn-sm btn-danger',
-          textContent: 'Keluar',
-          onClick: () => {
-            state.token = null;
-            state.user = null;
-            state.snapshot = null;
-            setNotice('ok', 'Sesi operator diakhiri.');
-            render();
-          },
-        }),
+    ]),
+    el('div', { className: 'sidebar-scroll' }, [
+      ...NAV_GROUPS.map((group) =>
+        el('div', {}, [
+          el('p', { className: 'sidebar-group-title', textContent: group.title }),
+          el(
+            'nav',
+            { className: 'nav-list', 'aria-label': group.title },
+            group.items.map((item) => {
+              let count = '';
+              if (item.id === 'interfaces') count = String((snap.candidate.interfaces ?? []).length);
+              if (item.id === 'firewall') count = String((snap.candidate['minedge-firewall:firewall']?.['zone-policy'] ?? []).length);
+              if (item.id === 'commit' && snap.diff.length > 0) count = `${snap.diff.length}*`;
+              return el('button', {
+                type: 'button',
+                className: `nav-btn ${state.activeTab === item.id ? 'active' : ''}`,
+                onClick: () => {
+                  state.activeTab = item.id;
+                  render();
+                },
+              }, [
+                el('span', { className: 'nav-item-left' }, [
+                  iconSvg(item.icon),
+                  el('span', { textContent: item.label }),
+                ]),
+                count ? el('span', { className: 'nav-count', textContent: count }) : null,
+              ]);
+            })
+          ),
+        ])
+      ),
+      el('div', {}, [
+        el('p', { className: 'sidebar-group-title', textContent: 'DOKUMEN & SKEMA' }),
+        el('nav', { className: 'nav-list', 'aria-label': 'Dokumentasi Arsitektur' }, [
+          el('a', { href: '/docs', className: 'nav-ext-link' }, [
+            el('span', { className: 'nav-item-left' }, [iconSvg('doc'), el('span', { textContent: 'Arsitektur OS' })]),
+          ]),
+          el('a', { href: '/docs?doc=yang', className: 'nav-ext-link' }, [
+            el('span', { className: 'nav-item-left' }, [iconSvg('doc'), el('span', { textContent: 'Kontrak YANG' })]),
+          ]),
+          el('a', { href: '/docs?doc=runbook', className: 'nav-ext-link' }, [
+            el('span', { className: 'nav-item-left' }, [iconSvg('doc'), el('span', { textContent: 'Runbook Lab' })]),
+          ]),
+        ]),
       ]),
+    ]),
+    el('div', { className: 'sidebar-footer' }, [
+      el('div', { className: 'operator-row' }, [
+        el('div', { className: 'operator-info' }, [
+          el('div', { className: 'operator-label', textContent: 'Operator' }),
+          el('div', { className: 'operator-name', textContent: state.user.username }),
+          el('div', { className: 'operator-role-line', textContent: state.user.role }),
+        ]),
+        el('div', { style: 'display:flex;align-items:center;gap:4px;flex-shrink:0;' }, [
+          el('button', {
+            type: 'button',
+            className: 'btn btn-sm',
+            textContent: state.roleSwitcherOpen ? 'Tutup' : 'Peran',
+            onClick: () => {
+              state.roleSwitcherOpen = !state.roleSwitcherOpen;
+              render();
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'icon-btn',
+            'aria-label': 'Keluar',
+            title: 'Keluar',
+            onClick: () => {
+              state.token = null;
+              state.user = null;
+              state.snapshot = null;
+              setNotice('ok', 'Sesi operator diakhiri.');
+              render();
+            },
+          }, iconSvg('logout')),
+        ]),
+      ]),
+      roleBox,
     ]),
   ]);
 }
@@ -467,82 +561,142 @@ function renderOverview(snap) {
   const fw = cfg['minedge-firewall:firewall'] ?? {};
   const xdp = cfg['minedge-xdp:xdp'] ?? {};
   const svc = cfg['minedge-services:services'] ?? {};
+  const r = cfg.routing ?? {};
+  const ha = cfg['minedge-ha:ha'] ?? {};
   const adapters = snap.candidateValidation.adapters ?? [];
+  const validationOk = snap.candidateValidation.ok;
+  const firstSubnet = svc.dhcpv4?.subnet?.[0];
+  const upstreams = (svc.dns?.['forward-upstream'] ?? []).join(', ') || '-';
+  const wgCount = (cfg['minedge-vpn:vpn']?.wireguard?.interface ?? []).length;
 
   return el('div', {}, [
     el('div', { className: 'kpi-grid' }, [
       el('div', { className: 'kpi-box' }, [
-        el('p', { className: 'kpi-label', textContent: 'Identitas Perangkat' }),
-        el('p', { className: 'kpi-value mono', textContent: sys.hostname ?? 'minedge' }),
-        el('p', { className: 'kpi-detail', textContent: `${sys.timezone ?? 'UTC'} · Revisi #${snap.revision}` }),
+        el('p', { className: 'kpi-label', textContent: 'Identitas & Datastore' }),
+        el('p', { className: 'kpi-value', textContent: sys.hostname ?? 'minedge' }),
+        el('p', {
+          className: 'kpi-detail',
+          textContent: `Rev #${snap.revision} · ${sys.timezone ?? 'UTC'}`,
+        }),
+        el('p', {
+          className: 'kpi-detail',
+          style: 'margin-top: 4px;',
+          textContent: snap.hasChanges ? `${snap.diff.length} perubahan di candidate` : 'Candidate sinkron dengan startup',
+        }),
       ]),
+
       el('div', { className: 'kpi-box' }, [
-        el('p', { className: 'kpi-label', textContent: 'Antarmuka & Zona' }),
-        el('p', { className: 'kpi-value', textContent: String((cfg.interfaces ?? []).length) }),
-        el('p', { className: 'kpi-detail', textContent: `${(fw.zone ?? []).length} zona · ${(fw['zone-policy'] ?? []).length} aturan` }),
+        el('p', { className: 'kpi-label', textContent: 'Antarmuka & Zona Firewall' }),
+        el('p', { className: 'kpi-value', textContent: `${(cfg.interfaces ?? []).length} Port` }),
+        el('p', {
+          className: 'kpi-detail',
+          textContent: `${(fw.zone ?? []).length} zona · ${(fw['zone-policy'] ?? []).length} aturan`,
+        }),
+        el('p', {
+          className: 'kpi-detail',
+          style: 'margin-top: 4px;',
+          textContent: `NAT ${fw.nat?.['masquerade-ipv4'] ? 'on' : 'off'} · IPv6 ${fw['default-ipv6-inbound-policy'] ?? 'drop'}`,
+        }),
       ]),
+
       el('div', { className: 'kpi-box' }, [
-        el('p', { className: 'kpi-label', textContent: 'Pertahanan XDP' }),
-        el('p', { className: 'kpi-value', textContent: String((xdp['blocklist-prefix'] ?? []).length) }),
-        el('p', { className: 'kpi-detail', textContent: `SYN ${xdp['ddos-ratelimit']?.['syn-pps-limit'] ?? 0} pps · ${xdp.enabled ? 'Aktif' : 'Nonaktif'}` }),
+        el('p', { className: 'kpi-label', textContent: 'Rantai DNS & DHCPv4' }),
+        el('p', {
+          className: 'kpi-value',
+          textContent: `${(svc.dhcpv4?.subnet ?? []).length} Subnet`,
+        }),
+        el('div', { className: 'kpi-chain-block' }, [
+          el('div', { className: 'net-chain' }, [
+            el('div', {
+              textContent: firstSubnet
+                ? `v4 ${firstSubnet.interface} ${firstSubnet.prefix} -> gw ${firstSubnet.gateway}`
+                : 'v4 DHCPv4 nonaktif',
+            }),
+            el('div', {
+              className: svc.dns?.enabled ? 'net-chain-ok' : 'net-chain-warn',
+              textContent: svc.dns?.enabled
+                ? `Unbound ${svc.dns.dnssec ? 'DNSSEC' : 'Std'} · ${svc.dns['dot-enabled'] ? 'DoT' : 'UDP'} -> ${upstreams}`
+                : 'Unbound DNS nonaktif',
+            }),
+          ]),
+        ]),
       ]),
+
       el('div', { className: 'kpi-box' }, [
-        el('p', { className: 'kpi-label', textContent: 'Layanan & Adapter' }),
-        el('p', { className: 'kpi-value', textContent: `${adapters.length}/6` }),
-        el('p', { className: 'kpi-detail', textContent: `DHCP ${(svc.dhcpv4?.subnet ?? []).length} subnet · ${snap.candidateValidation.artifactsByFile?.length ?? 0} file` }),
+        el('p', { className: 'kpi-label', textContent: 'XDP, Routing & VPN' }),
+        el('p', {
+          className: 'kpi-value',
+          textContent: `${(xdp['blocklist-prefix'] ?? []).length} Blokir`,
+        }),
+        el('p', {
+          className: 'kpi-detail',
+          textContent: `SYN ${xdp['ddos-ratelimit']?.['syn-pps-limit'] ?? 0} pps · AS ${r.bgp?.localAsn ?? '-'}`,
+        }),
+        el('p', {
+          className: 'kpi-detail',
+          style: 'margin-top: 4px;',
+          textContent: `WG ${wgCount} iface · VRRP ${ha.vrrp?.enabled ? 'on' : 'off'}`,
+        }),
       ]),
     ]),
 
     el('section', { className: 'panel' }, [
       el('div', { className: 'panel-head' }, [
-        el('div', {}, [
+        el('div', { className: 'panel-title-row' }, [
           el('h2', { className: 'panel-title', textContent: 'Pipeline 6 Adapter Transaksi sysrepo' }),
-          el('p', { className: 'panel-desc', textContent: 'Urutan kompilasi deterministik prioritas 10 ke 60 sebelum penerapan ke sistem.' }),
+          el('span', { className: 'panel-meta', textContent: '·' }),
+          el('span', {
+            className: validationOk ? 'status-ok' : 'status-err',
+            textContent: validationOk ? `${adapters.length}/6 Siap Terapkan` : 'Validasi Gagal',
+          }),
         ]),
-        el('button', {
-          type: 'button',
-          className: 'btn btn-sm',
-          textContent: 'Inspeksi Artefak',
-          onClick: () => {
-            state.activeTab = 'commit';
-            render();
-          },
-        }),
+        el('div', { style: 'display:flex;align-items:center;gap:12px;' }, [
+          el('span', { className: 'panel-meta', textContent: `Rev #${snap.revision}` }),
+          el('button', {
+            type: 'button',
+            className: 'btn btn-sm',
+            textContent: 'Inspeksi Artefak',
+            onClick: () => {
+              state.activeTab = 'commit';
+              render();
+            },
+          }),
+        ]),
       ]),
-      el('div', { className: 'table-wrap' }, [
-        el('table', {}, [
-          el('thead', {}, [
-            el('tr', {}, [
-              el('th', { textContent: 'Prioritas' }),
-              el('th', { textContent: 'Adapter' }),
-              el('th', { textContent: 'File Dihasilkan' }),
-              el('th', { className: 'num-col', textContent: 'Total Ukuran' }),
-              el('th', { textContent: 'Status Validasi' }),
+      !validationOk && snap.candidateValidation.error
+        ? el('div', { className: 'ack-error-strip', textContent: snap.candidateValidation.error })
+        : null,
+      el(
+        'div',
+        { className: 'adapter-strip-grid' },
+        snap.adapterOrder.map((ord) => {
+          const found = adapters.find((a) => a.id === ord.id);
+          const totalBytes = found ? found.files.reduce((sum, f) => sum + f.bytes, 0) : 0;
+          const fileSummary = found && found.files.length > 0
+            ? `${found.files[0].file}${found.files.length > 1 ? ` +${found.files.length - 1}` : ''} · ${totalBytes} B`
+            : 'Tidak ada modul aktif';
+          const statusLabel = !validationOk ? 'Error' : found ? 'OK' : 'Idle';
+          const statusCls = !validationOk ? 'status-err' : found ? 'status-ok' : 'panel-meta';
+
+          return el('button', {
+            type: 'button',
+            className: 'adapter-tile',
+            onClick: () => {
+              if (found && found.files.length > 0) {
+                state.selectedArtifactFile = found.files[0].file;
+              }
+              state.activeTab = 'commit';
+              render();
+            },
+          }, [
+            el('div', { className: 'adapter-tile-top' }, [
+              el('span', { className: 'adapter-tile-name', textContent: `[${ord.priority}] ${ord.id}` }),
+              el('span', { className: `adapter-tile-state ${statusCls}`, textContent: statusLabel }),
             ]),
-          ]),
-          el(
-            'tbody',
-            {},
-            snap.adapterOrder.map((ord) => {
-              const found = adapters.find((a) => a.id === ord.id);
-              const totalBytes = found ? found.files.reduce((sum, f) => sum + f.bytes, 0) : 0;
-              return el('tr', {}, [
-                el('td', { className: 'mono nowrap', textContent: String(ord.priority) }),
-                el('td', { className: 'mono nowrap', textContent: ord.id }),
-                el('td', {
-                  className: 'mono',
-                  textContent: found ? found.files.map((f) => f.file).join(', ') : '(tidak ada perubahan modul)',
-                }),
-                el('td', { className: 'num-col mono nowrap', textContent: `${totalBytes} B` }),
-                el('td', {
-                  className: `${snap.candidateValidation.ok ? 'status-ok' : 'status-err'} nowrap`,
-                  textContent: snap.candidateValidation.ok ? 'Siap Terapkan' : 'Periksa Error',
-                }),
-              ]);
-            })
-          ),
-        ]),
-      ]),
+            el('div', { className: 'adapter-tile-sub', textContent: fileSummary }),
+          ]);
+        })
+      ),
     ]),
   ]);
 }
@@ -613,17 +767,17 @@ function renderInterfaces(snap) {
               ? [el('tr', {}, [el('td', { colSpan: 6, className: 'empty-cell', textContent: 'Belum ada antarmuka jaringan di candidate.' })])]
               : list.map((ifc) =>
                   el('tr', {}, [
-                    el('td', { className: 'mono', textContent: ifc.name }),
-                    el('td', { textContent: ifc.kind ?? 'physical' }),
+                    el('td', { className: 'mono nowrap', textContent: ifc.name }),
+                    el('td', { className: 'nowrap', textContent: ifc.kind ?? 'physical' }),
                     el('td', {
                       className: 'mono',
                       textContent: (ifc.addresses ?? []).join(', ') || (ifc.dhcp ? 'DHCP' : '-'),
                     }),
                     el('td', {
-                      className: 'mono',
+                      className: 'mono nowrap',
                       textContent: ifc.kind === 'vlan' ? `${ifc.parent} (ID ${ifc.vlanId})` : '-',
                     }),
-                    el('td', { className: 'num-col mono', textContent: String(ifc.mtu ?? 1500) }),
+                    el('td', { className: 'num-col mono nowrap', textContent: String(ifc.mtu ?? 1500) }),
                     el('td', { className: 'num-col' }, [
                       el('button', {
                         type: 'button',
@@ -847,8 +1001,8 @@ function renderFirewall(snap) {
               policies.map((r) =>
                 el('tr', {}, [
                   el('td', { className: 'mono', textContent: r.name }),
-                  el('td', { className: 'mono', textContent: `${r['from-zone']} -> ${r['to-zone']}` }),
-                  el('td', { className: r.action === 'accept' ? 'status-ok' : 'status-err', textContent: r.action }),
+                  el('td', { className: 'mono nowrap', textContent: `${r['from-zone']} -> ${r['to-zone']}` }),
+                  el('td', { className: `${r.action === 'accept' ? 'status-ok' : 'status-err'} nowrap`, textContent: r.action }),
                   el('td', { className: 'num-col' }, [
                     el('button', {
                       type: 'button',
@@ -1033,11 +1187,11 @@ function renderServices(snap) {
             {},
             subnets.map((s) =>
               el('tr', {}, [
-                el('td', { className: 'mono', textContent: s.name }),
-                el('td', { className: 'mono', textContent: s.interface }),
-                el('td', { className: 'mono', textContent: s.prefix }),
+                el('td', { className: 'mono nowrap', textContent: s.name }),
+                el('td', { className: 'mono nowrap', textContent: s.interface }),
+                el('td', { className: 'mono nowrap', textContent: s.prefix }),
                 el('td', { className: 'mono', textContent: `${s['pool-start']} .. ${s['pool-end']}` }),
-                el('td', { className: 'mono', textContent: s.gateway }),
+                el('td', { className: 'mono nowrap', textContent: s.gateway }),
                 el('td', { className: 'num-col' }, [
                   el('button', {
                     type: 'button',
@@ -1182,10 +1336,10 @@ function renderServices(snap) {
                 ? [el('tr', {}, [el('td', { colSpan: 4, className: 'empty-cell', textContent: 'Belum ada antarmuka WireGuard aktif.' })])]
                 : wgIfs.map((w) =>
                     el('tr', {}, [
-                      el('td', { className: 'mono', textContent: w.name }),
-                      el('td', { className: 'mono', textContent: String(w['listen-port'] ?? 51820) }),
+                      el('td', { className: 'mono nowrap', textContent: w.name }),
+                      el('td', { className: 'mono nowrap', textContent: String(w['listen-port'] ?? 51820) }),
                       el('td', { className: 'mono', textContent: (w.address ?? []).join(', ') }),
-                      el('td', { className: 'num-col mono', textContent: String((w.peer ?? []).length) }),
+                      el('td', { className: 'num-col mono nowrap', textContent: String((w.peer ?? []).length) }),
                     ])
                   )
             ),
@@ -1427,7 +1581,7 @@ function renderCommitArtifacts(snap) {
                 {},
                 snap.diff.map((d) =>
                   el('tr', {}, [
-                    el('td', { className: 'mono', textContent: d.kind }),
+                    el('td', { className: 'mono nowrap', textContent: d.kind }),
                     el('td', { className: 'mono', textContent: d.path }),
                     el('td', { className: 'mono', textContent: JSON.stringify(d.before) ?? '-' }),
                     el('td', { className: 'mono', textContent: JSON.stringify(d.after) ?? '-' }),
@@ -1443,7 +1597,7 @@ function renderCommitArtifacts(snap) {
         el('div', {}, [
           el('h2', { className: 'panel-title', textContent: 'Pratinjau Artefak Konfigurasi Terkompilasi' }),
           el('p', {
-            className: 'panel-desc',
+            className: 'panel-desc mono',
             textContent: selectedFile
               ? `${selectedFile.adapter} · ${selectedFile.file} · ${selectedFile.bytes} B`
               : 'Belum ada artefak tervalidasi.',
@@ -1488,9 +1642,9 @@ function renderCommitArtifacts(snap) {
             {},
             snap.history.map((h) =>
               el('tr', {}, [
-                el('td', { className: 'mono', textContent: `#${h.revision}` }),
+                el('td', { className: 'mono nowrap', textContent: `#${h.revision}` }),
                 el('td', { className: 'mono', textContent: h.timestamp }),
-                el('td', { className: 'mono', textContent: h.actor }),
+                el('td', { className: 'mono nowrap', textContent: h.actor }),
                 el('td', { textContent: h.note }),
                 el('td', { className: 'num-col' }, [
                   el('button', {
@@ -1632,6 +1786,7 @@ function renderWorkspace(root) {
   const pendingBanner = snap.hasPendingConfirm
     ? el('div', { className: 'banner banner-warn', role: 'status' }, [
         el('span', {
+          className: 'banner-text',
           textContent: `Commit confirm aktif hingga ${snap.pendingDeadline}. Konfirmasi agar perubahan disimpan permanen atau sistem akan rollback otomatis.`,
         }),
         el('div', { className: 'banner-actions' }, [
@@ -1669,11 +1824,29 @@ function renderWorkspace(root) {
           }),
         ]),
       ])
-    : null;
+    : !snap.hasPendingConfirm && snap.hasChanges
+      ? el('div', { className: 'banner banner-warn', role: 'status' }, [
+          el('span', {
+            className: 'banner-text',
+            textContent: `Candidate belum diterapkan (${snap.diff.length} perubahan tertunda). Jalankan validasi atau commit untuk mengaktifkan ke running datastore.`,
+          }),
+          el('div', { className: 'banner-actions' }, [
+            el('button', {
+              type: 'button',
+              className: 'banner-action-btn',
+              textContent: 'Periksa Diff & Artefak',
+              onClick: () => {
+                state.activeTab = 'commit';
+                render();
+              },
+            }),
+          ]),
+        ])
+      : null;
 
   const noticeBanner = state.notice
     ? el('div', { className: `banner banner-${state.notice.kind}`, role: 'alert' }, [
-        el('span', { textContent: state.notice.text }),
+        el('span', { className: 'banner-text', textContent: state.notice.text }),
         el('button', {
           type: 'button',
           className: 'btn btn-sm',
@@ -1695,45 +1868,33 @@ function renderWorkspace(root) {
   else if (state.activeTab === 'cli') bodyView = renderCliTab(snap);
   else bodyView = renderOverview(snap);
 
-  const activeNav = NAV_ITEMS.find((n) => n.id === state.activeTab) || NAV_ITEMS[0];
-
-  root.appendChild(renderTopbar(snap));
   root.appendChild(
-    el('div', { className: 'mobile-nav-wrap' }, [
-      el(
-        'div',
-        { className: 'mobile-nav-scroll' },
-        NAV_ITEMS.map((item) =>
-          el('button', {
-            type: 'button',
-            className: `mobile-nav-btn ${state.activeTab === item.id ? 'active' : ''}`,
-            textContent: item.label,
-            onClick: () => {
-              state.activeTab = item.id;
-              render();
-            },
-          })
-        )
-      ),
-    ])
-  );
-
-  root.appendChild(
-    el('div', { className: 'workspace' }, [
+    el('div', { className: 'shell' }, [
       renderSidebar(snap),
-      el('main', { className: 'main-content' }, [
-        el('div', { className: 'page-header' }, [
-          el('div', {}, [
-            el('h1', { className: 'page-title', textContent: activeNav.label }),
-            el('p', {
-              className: 'page-subtitle',
-              textContent: `Datastore candidate vs running · Peran aktif: ${state.user.role} · Revisi #${snap.revision}`,
-            }),
-          ]),
+      el('div', { className: 'content-col' }, [
+        renderTopbar(snap),
+        el('div', { className: 'mobile-nav-wrap' }, [
+          el(
+            'div',
+            { className: 'mobile-nav-scroll' },
+            NAV_ITEMS.map((item) =>
+              el('button', {
+                type: 'button',
+                className: `mobile-nav-btn ${state.activeTab === item.id ? 'active' : ''}`,
+                textContent: item.label,
+                onClick: () => {
+                  state.activeTab = item.id;
+                  render();
+                },
+              })
+            )
+          ),
         ]),
-        pendingBanner,
-        noticeBanner,
-        bodyView,
+        el('main', { className: 'main-content' }, [
+          pendingBanner,
+          noticeBanner,
+          bodyView,
+        ]),
       ]),
     ])
   );
