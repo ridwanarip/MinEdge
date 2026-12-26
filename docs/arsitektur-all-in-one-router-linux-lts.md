@@ -2,7 +2,7 @@
 
 **Proyek:** MinEdge (`MinEdge OS`)  
 **Versi Dokumen:** 3.1 (Target Linux 7.3 LTS — Lengkap)  
-**Tanggal:** 25 Desember 2026  
+**Tanggal:** 26 Desember 2026  
 **Target Utama:** *All-in-One Router* x86_64 (2.5G–40G) — SMB, Kantor, Edge & ISP/WISP  
 **Fondasi Inti:** Linux 7.3 LTS · `mkosi` (UKI / `dm-verity` / UEFI Secure Boot) · A/B *Immutable OS*
 
@@ -23,7 +23,7 @@ Keputusan arsitektur utama:
 
 ## 2. Target Linux Kernel: Linux 7.3 LTS
 
-Arsitektur ini menetapkan satu target kernel tunggal tanpa *fallback* cabang 6.x maupun 5.x, berdasarkan status resmi [kernel.org](https://www.kernel.org/) (Desember 2026):
+Arsitektur ini menetapkan satu target kernel tunggal tanpa *fallback* cabang 6.x maupun 5.x, berdasarkan status resmi [kernel.org](https://www.kernel.org/) (Linux 7.3 resmi ditetapkan LTS pada 22 Desember 2026):
 
 | Versi Kernel | Rilis | Proyeksi EOL | Status & Fitur Utama |
 | :--- | :--- | :--- | :--- |
@@ -239,12 +239,12 @@ Untuk mencegah *config drift* antar antarmuka manajemen, seluruh perubahan konfi
 
 ## 10. Peta Jalan Implementasi
 
-> *Pelacak progres rinci per komponen dan log capaian tersedia di `docs/05-status-implementasi.md`.*
+> *Pelacak progres rinci per komponen dan log capaian tersedia di `docs/05-status-implementasi.md`, peta konsol penuh di `docs/07-spesifikasi-konsol-full-stack.md`, dan audit standar industri di `docs/08-audit-arsitektur-dan-standar-industri.md`.*
 
 1. **Fase 1 — OS, `mkosi` & Keamanan Dasar** *(Artefak & CI Siap — menunggu build image Linux 7.3 LTS)*: kunci **Linux 7.3 LTS** (aktifkan CAS, `sched_ext` *cgroup*, Landlock UDP, AppArmor terkompresi, Intel FRED), susun konfigurasi `mkosi` (UKI, `dm-verity`, UEFI Secure Boot/TPM 2.0), update A/B + `systemd-bless-boot`, *hardware watchdog*, `ttyS0`, `kdump`, serta generasi SBOM (`Syft`/`Trivy`) di CI/CD.
-2. **Fase 2 — *Data Plane*, Routing & HA** *(Prototipe Kompilator & Skema YANG Selesai)*: aktifkan `nftables` + *flowtable* + zona/GeoIP, *signed* XDP filter, `tc` HTB/FQ-CoDel/`sch_cake`/L4S AccECN, FRR (BGP/OSPF/IS-IS/EVPN/RPKI/BFD), `keepalived`/`conntrackd`, LACP, VLAN/QinQ/VXLAN, dan NAT64.
-3. **Fase 3 — Layanan *All-in-One*** *(Skema YANG & Kompilator Awal `svcd` Selesai)*: integrasikan WireGuard/StrongSwan, Kea DHCP, Unbound (DoT/DoH/DoQ + RPZ), `accel-ppp`/FreeRADIUS/Hotspot, `chrony`, DDNS, dan opsi Suricata/`nDPI` pada *core* terisolasi.
-4. **Fase 4 — Orkestrasi, *Observability* & Validasi** *(Kontrak, Prototipe `obs` & Lab Harness Siap — menunggu uji lab)*: integrasikan *single source of truth* YANG/`sysrepo` + *adapter*, `netopeer2`, gNMI, Web UI/CLI + MFA/OIDC, IPFIX/sFlow, syslog TLS, diagnostik, lalu verifikasi **RFC 2544 / RFC 9004** (TRex + PHC PTP), **Flent**, uji *failover*/A/B *rollback*, dan audit **ETSI EN 303 645 / NISTIR 8425A / EU CRA**.
+2. **Fase 2 — *Data Plane*, Routing & HA** *(Prototipe Kompilator, XDP & Skema YANG Selesai)*: aktifkan `nftables` + *flowtable* + zona/GeoIP, *signed* XDP filter, `tc` HTB/FQ-CoDel/`sch_cake`/L4S AccECN, FRR (BGP/OSPF/IS-IS/EVPN/RPKI/BFD), `keepalived`/`conntrackd`, LACP, VLAN/QinQ/VXLAN, dan NAT64.
+3. **Fase 3 — Layanan *All-in-One*** *(Skema YANG & Kompilator `svcd` Selesai)*: integrasikan WireGuard/StrongSwan, Kea DHCP, Unbound (DoT/DoH/DoQ + RPZ), `accel-ppp`/FreeRADIUS/Hotspot, `chrony`, DDNS, dan opsi Suricata/`nDPI` pada *core* terisolasi.
+4. **Fase 4 — Orkestrasi, *Observability* & Validasi** *(Orkestrator, Web Admin UI, CLI, Prototipe `obs` & Lab Harness Siap — menunggu integrasi `sysrepo` live & uji lab)*: integrasikan *single source of truth* YANG/`sysrepo` + *adapter*, `netopeer2`, gNMI, Web UI/CLI + MFA/OIDC, IPFIX/sFlow, syslog TLS, diagnostik, lalu verifikasi **RFC 2544 / RFC 9004** (TRex + PHC PTP), **Flent**, uji *failover*/A/B *rollback*, dan audit **ETSI EN 303 645 / NISTIR 8425A / EU CRA**.
 
 ---
 

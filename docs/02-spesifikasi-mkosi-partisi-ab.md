@@ -31,7 +31,7 @@ Dokumen ini mendefinisikan spesifikasi teknis *image build*, *installer*, pembar
 | 8 | `STATE` | `linux-generic` (LUKS2 + TPM 2.0) | 16 GB | 64 GB | XFS (*self-healing* 7.0) — `/etc/minedge`, `sysrepo`, *certs*, config backup. |
 | 9 | `LOG_CRASH` | `linux-generic` | Sisa disk | Sisa disk | XFS — log terpusat, metrik lokal, & **`kdump` (`vmcore`)**. |
 
-> *Catatan:* Pada **Enterprise / Edge**, `STATE` dan `LOG_CRASH` direkomendasikan berjalan di atas **Dual NVMe RAID-1** dengan *power-loss protection* (PLP).
+> *Catatan:* Pada **Enterprise / Edge**, `STATE` dan `LOG_CRASH` direkomendasikan berjalan di atas **Dual NVMe RAID-1** dengan *power-loss protection* (PLP). Enkripsi LUKS2 + TPM 2.0 pada `STATE` tidak dilakukan saat *image build* (`mkosi.repart/70-state.conf`) agar tidak terikat ke TPM builder; *enrollment* dijalankan secara *opt-in* saat *first boot* melalui `scripts/minedge-tpm2-enroll.sh`.
 
 ---
 

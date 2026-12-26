@@ -1,11 +1,11 @@
 # MinEdge OS — Runbook Builder Linux 7.3 LTS & Uji Lab
 
 **Versi:** 1.0  
-**Diperbarui:** 25 Desember 2026  
+**Diperbarui:** 26 Desember 2026  
 **Target Kernel:** Linux 7.3 LTS (x86_64, UEFI Secure Boot, `dm-verity`)  
 **Terkait:** `docs/02-spesifikasi-mkosi-partisi-ab.md`, `docs/04-rencana-uji-dan-kepatuhan.md`, `.github/workflows/ci-mkosi-dev.yml`, `.github/workflows/release-mkosi.yml`
 
-> **Uji awal tanpa *self-hosted runner*:** Untuk validasi partisi GPT loop-device, build *image* `mkosi` *unsigned* (kernel distro Debian trixie), dan uji boot serial QEMU/OVMF di `ubuntu-latest`, jalankan workflow manual **`.github/workflows/ci-mkosi-dev.yml`** (`workflow_dispatch`, mode `repart-check` atau `build-and-smoke`). Build produksi Linux 7.3 LTS + *signing* offline tetap memakai `release-mkosi.yml`.
+> **Uji awal tanpa *self-hosted runner*:** Untuk validasi partisi GPT loop-device, build *image* `mkosi` *unsigned* (kernel distro Debian trixie), dan uji boot serial QEMU/OVMF di `ubuntu-latest`, jalankan workflow manual **`.github/workflows/ci-mkosi-dev.yml`** (`workflow_dispatch`, mode `repart-check`, `build-only`, atau `build-and-smoke`). Build produksi Linux 7.3 LTS + *signing* offline tetap memakai `release-mkosi.yml`.
 
 ---
 
@@ -25,6 +25,7 @@ Spesifikasi minimum & paket wajib pada *runner*:
   - **UEFI Secure Boot & UKI signing** (`SecureBootKey=` / `SecureBootCertificate=`)
   - **`dm-verity` root hash signing** (`VerityKey=` / `VerityCertificate=`)
   - **Penandatanganan BPF object** (`ebpf/xdp_minedge_drop.bpf.o`) sebelum dipasang pada `wan0`.
+- Gunakan skrip preflight `bash scripts/setup-minedge-runner.sh --check` (atau `--install-runner` / `--dry-run`) untuk memverifikasi kesiapan host builder.
 
 > Jangan pernah menyimpan *private key* atau PAT di dalam repositori git atau *environment* workflow publik.
 

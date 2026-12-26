@@ -52,7 +52,8 @@ Seluruh antarmuka manajemen **MinEdge** (Web UI, CLI, NETCONF, RESTCONF, dan gNM
 - `openconfig-qos` — *classifier*, *scheduler*, FQ-CoDel / `sch_cake` / L4S AccECN.
 - `openconfig-system` — *hostname*, NTP (`chrony`), DNS, AAA, syslog TLS, sertifikat.
 
-### 3.2 Modul Ekstensi Khusus `MinEdge` (`minedge-*.yang`)
+### 3.2 Modul Ekstensi Khusus `MinEdge` (`minedge-*.yang` — 8 Modul)
+- `minedge-system.yang` — identitas perangkat, zona waktu, kebijakan manajemen, *watchdog*, OTA A/B, dan akun/RBAC.
 - `minedge-firewall.yang` — zona (`wan`, `lan`, `dmz`, `guest`, `iot`), *dynamic rate-limit*, GeoIP, *flowtable* SW/HW.
 - `minedge-xdp.yang` — daftar blokir *stateless*, *rate-limit* SYN/UDP, penandatanganan & status program eBPF.
 - `minedge-vpn.yang` — *peer* WireGuard (termasuk integrasi VRF), tunnel StrongSwan IKEv2, opsi PSP.
@@ -60,6 +61,8 @@ Seluruh antarmuka manajemen **MinEdge** (Web UI, CLI, NETCONF, RESTCONF, dan gNM
 - `minedge-services.yang` — Kea DHCPv4/DHCPv6-PD, Unbound DoT/DoH/DoQ + RPZ, Jool NAT64/464XLAT, DDNS, Wake-on-LAN.
 - `minedge-ha.yang` — grup VRRP (`keepalived`), sinkronisasi `conntrackd`, *health check* ECMP multi-WAN.
 - `minedge-telemetry.yang` — kolektor IPFIX/sFlow, *alerting* Webhook/SMTP/Telegram, eBPF `kfree_skb` counters.
+
+> *Catatan Audit:* Penyelarasan tambahan yang direkomendasikan (`ietf-interfaces`/`ietf-routing` RFC 8343/8349, `frr-reload.py`, *persistent* `confirmed-commit`, dan WireGuard native `systemd-networkd`) dicatat di `docs/08-audit-arsitektur-dan-standar-industri.md` (`A1`–`A4`).
 
 ---
 

@@ -2,6 +2,7 @@
 
 **Proyek:** MinEdge (`MinEdge OS`)  
 **Versi:** 1.0  
+**Diperbarui:** 26 Desember 2026  
 **Standar Acuan:** RFC 2544 · RFC 9004 · IEEE 1588 PTP · EU CRA (2024/2847) · ETSI EN 303 645 · NISTIR 8425A · RFC 7084/6092  
 **Dokumen Induk:** `docs/arsitektur-all-in-one-router-linux-lts.md`
 
@@ -51,7 +52,7 @@ Gunakan **Cisco TRex** (*traffic generator* terpisah) dan sinkronisasi **IEEE 15
 - [x] **Secure-by-default (desain & skema):** manajemen WAN mati default, SSH *password auth* mati, serta UPnP/Hotspot/IDS nonaktif secara default di `configs/nftables-baseline.conf` dan `yang/minedge-*.yang`.
 
 ### 2.2 ETSI EN 303 645 (*& TS 103 701*)
-- [x] **Tanpa *default password* universal (desain):** `RootPassword=` kosong di `configs/mkosi.conf` dan model akun tanpa sandi bawaan di `yang/minedge-system.yang` (*enforcement* final di *installer* interaktif).
+- [x] **Tanpa *default password* universal (desain):** `RootPassword=` kosong sengaja dihapus dari `configs/mkosi.conf` (karena mengunci `root` di Debian Trixie); provisioning memakai `mkosi.rootpw` (`hashed:<sha512>`, mode `0600`) atau *wizard first-boot* tanpa *Autologin=yes*, dan Web Admin UI mewajibkan aktivasi kata sandi admin pertama (`scrypt`).
 - [x] **Vulnerability Disclosure Policy (VDP):** dipublikasikan di `SECURITY.md`.
 - [ ] **Pembaruan perangkat lunak aman (*end-to-end*):** konfigurasi `systemd-sysupdate` & `dm-verity` sudah siap (`systemd/sysupdate.d/*`), menunggu kunci *signing* HSM/KMS dan uji *anti-downgrade* di *image* Linux 7.3 LTS.
 - [ ] **Integritas & kerahasiaan data (*runtime*):** skema TLS 1.3 & partisi `STATE` LUKS2 + TPM 2.0 sudah dirancang (`docs/02`), menunggu uji provisioning TPM 2.0 pada perangkat nyata.
@@ -66,7 +67,7 @@ Gunakan **Cisco TRex** (*traffic generator* terpisah) dan sinkronisasi **IEEE 15
 - [x] Validasi origin **RPKI (ROA)** & penolakan rute `Invalid` diimplementasikan di kompilator `adapters/minedge-frr`.
 - [x] ***Prefix filtering*, *max-prefix limit*, dan GTSM (`ttl-security`)** didukung dan diuji unit pada `adapters/minedge-frr`.
 - [x] Peran BGP (**RFC 9234 `local-role`**) diimplementasikan dan divalidasi pada `adapters/minedge-frr`.
-- [x] Skema & konfigurasi kernel **Signed BPF enforcement** disiapkan di `yang/minedge-xdp.yang` & `configs/kernel-7.3-minedge.config` (menunggu kode C XDP & uji runtime kernel 7.3 LTS).
+- [x] Skema, kode C XDP, & konfigurasi kernel **Signed BPF enforcement** siap (`ebpf/xdp_minedge_drop.c` lulus `clang -target bpf -Werror` di CI, `yang/minedge-xdp.yang`, `configs/kernel-7.3-minedge.config`; menunggu *signing* kunci produksi & uji runtime Linux 7.3 LTS).
 
 ---
 
@@ -75,5 +76,5 @@ Gunakan **Cisco TRex** (*traffic generator* terpisah) dan sinkronisasi **IEEE 15
 Setiap *tag* rilis **MinEdge** hanya boleh dipublikasikan apabila:
 1. [ ] Build **`mkosi`** *reproducible* sukses (`release-mkosi.yml`) dan UKI serta *root hash* `dm-verity` berhasil ditandatangani (menunggu runner Linux 7.3 LTS & kunci HSM).
 2. [x] Pemindaian **`Syft` + `Trivy`** di `.github/workflows/ci.yml` menghasilkan SBOM SPDX dan lulus tanpa CVE *Critical/High* pada repositori.
-3. [ ] Suite uji otomatis **QEMU/KVM** (boot A/B, *rollback*, `sysrepo` *commit confirm*, smoke test FRR/WireGuard/Unbound) lulus 100% — *harness* `tests/lab/qemu-ab-smoke.sh` siap, sementara validasi sintaks `shellcheck`, `yanglint`, `nft -c`, dan 21 unit test *adapter* sudah lulus di CI.
+3. [ ] Suite uji otomatis **QEMU/KVM** (boot A/B, *rollback*, `sysrepo` *commit confirm*, smoke test FRR/WireGuard/Unbound) lulus 100% — *harness* `tests/lab/qemu-ab-smoke.sh` siap, **boot QEMU/OVMF dev** (`ci-mkosi-dev.yml`) sudah lulus **0 unit `FAILED`**, serta validasi `shellcheck`, `yanglint`, `nft -c`, `clang -target bpf`, dan **57/57 unit test** (30 adapter, 16 orchestrator, 3 eBPF, 8 Web UI/CLI) sudah lulus.
 4. [ ] Laporan regresi **RFC 2544/9004** dan **Flent** terlampir pada catatan rilis — profil `tests/lab/trex-rfc2544-profile.json` & `tests/lab/flent-rrul-runner.sh` siap dijalankan di lab.
