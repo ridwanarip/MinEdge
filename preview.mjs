@@ -67,6 +67,14 @@ const DOCS = [
     kicker: 'Spesifikasi UI & Fitur',
   },
   {
+    id: 'audit',
+    label: 'Audit & Standar Industri',
+    short: 'Audit Industri',
+    relPath: 'docs/08-audit-arsitektur-dan-standar-industri.md',
+    fileName: '08-audit-arsitektur-dan-standar-industri.md',
+    kicker: 'Audit & Referensi RFC',
+  },
+  {
     id: 'overview',
     label: 'README Repositori',
     short: 'Ringkasan',
