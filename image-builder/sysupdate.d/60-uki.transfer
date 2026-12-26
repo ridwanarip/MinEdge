@@ -1,0 +1,19 @@
+[Transfer]
+ProtectVersion=%A
+Verify=yes
+
+[Source]
+Type=url-file
+Path=https://updates.minedge.local/releases
+MatchPattern=minedge_@v.efi
+
+[Target]
+Type=regular-file
+Path=/EFI/Linux
+PathRelativeTo=boot
+MatchPattern=minedge_@v+@l-@d.efi \
+             minedge_@v+@l.efi \
+             minedge_@v.efi
+Mode=0644
+TriesLeft=3
+InstancesMax=2

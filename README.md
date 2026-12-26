@@ -102,6 +102,26 @@ python3 -m unittest tests/test_steps_3_4_5.py -v
 python3 -m unittest tests/test_steps_6_7_8.py -v
 ```
 
+## Langkah 9 — Telemetri Off-Box & Hardening `systemd`
+
+- `configs/pmacct/pmacctd.conf` — Eksportir IPFIX v10 *off-box* (`pcap_filter: not port 4739`, tanpa DB lokal di flash).
+- `configs/systemd/minedge-hardening.conf` — Drop-in hardening `systemd` (*least privilege*).
+- `scripts/audit-hardening.sh` — Audit kepatuhan *off-box* dan hardening daemon.
+
+## Langkah 10 — Packaging Immutable A/B (`mkosi` + `ukify` + `systemd-sysupdate`)
+
+- `image-builder/mkosi.conf` — Build image Debian Trixie + paket kernel **Linux 7.3 LTS** (`PackageDirectories=packages-7.3-lts`) + UKI.
+- `image-builder/mkosi.repart/` — Partisi `ESP`, slot root A *read-only* `erofs` (`minedge_root_0.1.0`), slot B standby (`_empty`), dan `/var` persisten.
+- `image-builder/sysupdate.d/` — File `.transfer` terverifikasi (`Verify=yes`, `InstancesMax=2`, *boot assessment* `TriesLeft=3`).
+- `image-builder/build-image.sh` — Helper build dengan dukungan `--dry-run`.
+- `tests/test_steps_9_10.py` — Suite `unittest` (5 kasus uji).
+
+```bash
+./scripts/audit-hardening.sh
+./image-builder/build-image.sh --dry-run
+python3 -m unittest tests/test_steps_9_10.py -v
+```
+
 ## Menjalankan Uji Lab (di mesin dengan Docker & Containerlab)
 
 ```bash

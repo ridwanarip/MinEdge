@@ -1,0 +1,14 @@
+[Transfer]
+ProtectVersion=%A
+Verify=yes
+
+[Source]
+Type=url-file
+Path=https://updates.minedge.local/releases
+MatchPattern=minedge_@v.root-x86-64.raw
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=minedge_root_@v
+InstancesMax=2
