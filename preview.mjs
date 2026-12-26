@@ -59,6 +59,14 @@ const DOCS = [
     kicker: 'Operasional & Lab',
   },
   {
+    id: 'console',
+    label: 'Konsol Full-Stack & RouterOS',
+    short: 'Konsol Full-Stack',
+    relPath: 'docs/07-spesifikasi-konsol-full-stack.md',
+    fileName: '07-spesifikasi-konsol-full-stack.md',
+    kicker: 'Spesifikasi UI & Fitur',
+  },
+  {
     id: 'overview',
     label: 'README Repositori',
     short: 'Ringkasan',
