@@ -22,7 +22,17 @@ async function defaultExec(cmd, args, options) {
 }
 
 function buildReplaceScript(ruleset) {
-  return `flush table inet minedge\n${ruleset}`;
+  const trimmed = String(ruleset).trimStart();
+  if (
+    trimmed.startsWith('table inet minedge {}') ||
+    trimmed.startsWith('delete table inet minedge') ||
+    trimmed.startsWith('destroy table inet minedge') ||
+    trimmed.startsWith('flush table inet minedge') ||
+    trimmed.startsWith('flush ruleset')
+  ) {
+    return ruleset;
+  }
+  return `table inet minedge {}\ndelete table inet minedge\n${ruleset}`;
 }
 
 export async function applyRuleset(ruleset, options = {}) {

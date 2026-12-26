@@ -107,12 +107,23 @@ export function normalizeHaConfig(rootPayload) {
     throw new Error(`Mode conntrack-sync tidak valid: ${ctMode}`);
   }
   const ctIface = ctRaw.interface ? assertIface(ctRaw.interface, 'conntrack-sync.interface') : null;
+  const ctLocal = ctRaw['local-address'] ?? null;
   const ctPeer = ctRaw['peer-address'] ?? null;
-  if (ctPeer !== null && net.isIP(ctPeer) === 0) {
-    throw new Error(`peer-address conntrack-sync tidak valid: ${ctPeer}`);
+  if (ctLocal !== null) {
+    if (net.isIP(ctLocal) === 0 || ctLocal === '0.0.0.0' || ctLocal === '::') {
+      throw new Error(`local-address conntrack-sync tidak valid (wajib IP lokal unik): ${ctLocal}`);
+    }
   }
-  if (ctEnabled && (!ctIface || !ctPeer)) {
-    throw new Error('conntrack-sync membutuhkan interface dan peer-address saat aktif.');
+  if (ctPeer !== null) {
+    if (net.isIP(ctPeer) === 0 || ctPeer === '0.0.0.0' || ctPeer === '::') {
+      throw new Error(`peer-address conntrack-sync tidak valid: ${ctPeer}`);
+    }
+  }
+  if (ctEnabled && (!ctIface || !ctLocal || !ctPeer)) {
+    throw new Error('conntrack-sync membutuhkan interface, local-address, dan peer-address saat aktif.');
+  }
+  if (ctLocal && ctPeer && net.isIP(ctLocal) !== net.isIP(ctPeer)) {
+    throw new Error('Keluarga alamat local-address dan peer-address conntrack-sync harus sama (IPv4/IPv6).');
   }
 
   return {
@@ -120,6 +131,7 @@ export function normalizeHaConfig(rootPayload) {
     conntrackSync: {
       enabled: ctEnabled,
       iface: ctIface,
+      localAddress: ctLocal,
       peerAddress: ctPeer,
       mode: ctMode,
     },
@@ -160,9 +172,15 @@ export function compileKeepalivedConfig(rootPayload) {
         lines.push(`    ${vip}`);
       }
       lines.push('  }');
-    }
-    if (inst.virtualIpv6.length > 0) {
-      lines.push('  virtual_ipaddress_excluded {');
+      if (inst.virtualIpv6.length > 0) {
+        lines.push('  virtual_ipaddress_excluded {');
+        for (const vip6 of inst.virtualIpv6) {
+          lines.push(`    ${vip6}`);
+        }
+        lines.push('  }');
+      }
+    } else if (inst.virtualIpv6.length > 0) {
+      lines.push('  virtual_ipaddress {');
       for (const vip6 of inst.virtualIpv6) {
         lines.push(`    ${vip6}`);
       }
@@ -183,7 +201,6 @@ export function compileConntrackdConfig(rootPayload) {
 
   const isV6 = net.isIP(cfg.conntrackSync.peerAddress) === 6;
   const addrKey = isV6 ? 'IPv6_address' : 'IPv4_address';
-  const bindAddr = isV6 ? '::' : '0.0.0.0';
   const destKey = isV6 ? 'IPv6_Destination_Address' : 'IPv4_Destination_Address';
 
   return [
@@ -196,7 +213,7 @@ export function compileConntrackdConfig(rootPayload) {
     '    PurgeTimeout 60',
     '  }',
     '  UDP {',
-    `    ${addrKey} ${bindAddr}`,
+    `    ${addrKey} ${cfg.conntrackSync.localAddress}`,
     `    ${destKey} ${cfg.conntrackSync.peerAddress}`,
     '    Port 3780',
     `    Interface ${cfg.conntrackSync.iface}`,

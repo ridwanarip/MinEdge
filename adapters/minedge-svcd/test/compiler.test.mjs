@@ -8,14 +8,25 @@ import {
   compileStrongswanConfig,
   compileUnboundConfig,
   compileWireguardConfigs,
+  renderAccelPppSecrets,
 } from '../lib/compiler.mjs';
 
 const SAMPLE_WG_PUBKEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
 describe('minedge-svcd compiler', () => {
-  it('compiles Unbound DNS with DoT, DNSSEC, and RPZ', () => {
+  it('compiles Unbound DNS with access-control ACLs, DoT, optional trust anchor, and RPZ', () => {
     const out = compileUnboundConfig({
       'minedge-services:services': {
+        dhcpv4: {
+          enabled: true,
+          subnet: [{
+            name: 'lan-main',
+            interface: 'lan0',
+            prefix: '192.168.10.0/24',
+            'pool-start': '192.168.10.100',
+            'pool-end': '192.168.10.200',
+          }],
+        },
         dns: {
           enabled: true,
           dnssec: true,
@@ -27,13 +38,28 @@ describe('minedge-svcd compiler', () => {
       },
     });
     assert.match(out, /interface: lan0/);
-    assert.match(out, /auto-trust-anchor-file:/);
+    assert.match(out, /access-control: 127\.0\.0\.0\/8 allow/);
+    assert.match(out, /access-control: ::1 allow/);
+    assert.match(out, /access-control: 192\.168\.10\.0\/24 allow/);
+    assert.doesNotMatch(out, /auto-trust-anchor-file:/);
     assert.match(out, /forward-tls-upstream: yes/);
     assert.match(out, /forward-addr: 1\.1\.1\.1@853/);
     assert.match(out, /zonefile: "\/var\/lib\/minedge\/rpz\/blocklist\.zone"/);
+
+    const withManagedAnchor = compileUnboundConfig({
+      services: {
+        dns: {
+          enabled: true,
+          'manage-trust-anchor': true,
+          'allow-subnet': ['10.20.0.0/16'],
+        },
+      },
+    });
+    assert.match(withManagedAnchor, /auto-trust-anchor-file: "\/var\/lib\/unbound\/root\.key"/);
+    assert.match(withManagedAnchor, /access-control: 10\.20\.0\.0\/16 allow/);
   });
 
-  it('compiles Kea DHCPv4 JSON and rejects invalid pool IP', () => {
+  it('compiles Kea DHCPv4 JSON and rejects invalid, reversed, or out-of-subnet pool/gateway', () => {
     const out = compileKeaDhcp4Config({
       'minedge-services:services': {
         dhcpv4: {
@@ -62,6 +88,33 @@ describe('minedge-svcd compiler', () => {
         },
       },
     }), /Alamat IP tidak valid/);
+
+    assert.throws(() => compileKeaDhcp4Config({
+      services: {
+        dhcpv4: {
+          enabled: true,
+          subnet: [{ name: 'rev', interface: 'lan0', prefix: '10.0.0.0/24', 'pool-start': '10.0.0.50', 'pool-end': '10.0.0.10' }],
+        },
+      },
+    }), /terbalik/);
+
+    assert.throws(() => compileKeaDhcp4Config({
+      services: {
+        dhcpv4: {
+          enabled: true,
+          subnet: [{ name: 'out', interface: 'lan0', prefix: '10.0.0.0/24', 'pool-start': '10.0.1.10', 'pool-end': '10.0.1.20' }],
+        },
+      },
+    }), /di luar subnet/);
+
+    assert.throws(() => compileKeaDhcp4Config({
+      services: {
+        dhcpv4: {
+          enabled: true,
+          subnet: [{ name: 'badgw', interface: 'lan0', prefix: '10.0.0.0/24', 'pool-start': '10.0.0.10', 'pool-end': '10.0.0.20', gateway: '10.0.2.1' }],
+        },
+      },
+    }), /Gateway DHCPv4.*di luar subnet/);
   });
 
   it('compiles WireGuard interface with VRF note and validates public key format', () => {
@@ -221,7 +274,7 @@ describe('minedge-svcd compiler', () => {
     }), /CIDR tidak valid/);
   });
 
-  it('compiles accel-ppp PPPoE and FreeRADIUS clients config with verified syntax and per-client secrets', () => {
+  it('compiles accel-ppp PPPoE with pre-start secret placeholders and FreeRADIUS NAS clients', () => {
     const accessPayload = {
       'minedge-access:access': {
         'pppoe-server': {
@@ -250,6 +303,21 @@ describe('minedge-svcd compiler', () => {
             },
           ],
         },
+        'freeradius-server': {
+          enabled: true,
+          'nas-client': [
+            {
+              name: 'bng-edge01',
+              ipaddr: '10.255.1.0/24',
+              'require-message-authenticator': true,
+            },
+            {
+              name: 'bng-legacy',
+              ipaddr: '198.51.100.25',
+              'require-message-authenticator': false,
+            },
+          ],
+        },
       },
     };
     const pppoeOut = compileAccelPppConfig(accessPayload);
@@ -258,29 +326,41 @@ describe('minedge-svcd compiler', () => {
     assert.match(pppoeOut, /gw-ip-address=10\.10\.0\.129/);
     assert.match(pppoeOut, /pool=10\.10\.0\.128\/25/);
     assert.match(pppoeOut, /\[radius\]\ndictionary=.*\ntimeout=8/);
-    assert.match(pppoeOut, /dae-server=0\.0\.0\.0:3799,\$ENV\{MINEDGE_RADIUS_DAE_SECRET\}/);
-    assert.match(pppoeOut, /server=192\.0\.2\.20,\$ENV\{MINEDGE_RADIUS_SECRET_RAD_MAIN\},auth-port=1812,acct-port=1813/);
+    assert.doesNotMatch(pppoeOut, /\$ENV\{/);
+    assert.match(pppoeOut, /dae-server=0\.0\.0\.0:3799,@MINEDGE_RADIUS_DAE_SECRET@/);
+    assert.match(pppoeOut, /server=192\.0\.2\.20,@MINEDGE_RADIUS_SECRET_RAD_MAIN@,auth-port=1812,acct-port=1813/);
     assert.equal((pppoeOut.match(/^dae-server=/gm) || []).length, 1);
 
+    const rendered = renderAccelPppSecrets(pppoeOut, {
+      MINEDGE_RADIUS_DAE_SECRET: 'dae-secret-val',
+      MINEDGE_RADIUS_SECRET_RAD_MAIN: 'rad-main-secret',
+      MINEDGE_RADIUS_SECRET_RAD_BK: 'rad-bk-secret',
+    }, { strict: true });
+    assert.match(rendered, /dae-server=0\.0\.0\.0:3799,dae-secret-val/);
+    assert.match(rendered, /server=192\.0\.2\.20,rad-main-secret,auth-port=1812,acct-port=1813/);
+    assert.throws(() => renderAccelPppSecrets(pppoeOut, {}, { strict: true }), /belum tersedia/);
+    assert.throws(() => renderAccelPppSecrets(pppoeOut, { MINEDGE_RADIUS_DAE_SECRET: 'bad,comma' }), /karakter terlarang/);
+
     const radOut = compileFreeradiusClientsConfig(accessPayload);
-    assert.match(radOut, /client rad-main \{/);
+    assert.match(radOut, /client bng-edge01 \{/);
+    assert.match(radOut, /ipaddr = 10\.255\.1\.0\/24/);
     assert.match(radOut, /require_message_authenticator = yes/);
-    assert.match(radOut, /secret = \$ENV\{MINEDGE_RADIUS_SECRET_RAD_MAIN\}/);
-    assert.match(radOut, /secret = \$ENV\{MINEDGE_RADIUS_SECRET_RAD_BK\}/);
+    assert.match(radOut, /secret = "\$ENV\{MINEDGE_FREERADIUS_CLIENT_SECRET_BNG_EDGE01\}"/);
+    assert.match(radOut, /client bng-legacy \{[\s\S]*require_message_authenticator = no/);
 
     assert.throws(() => compileAccelPppConfig({
       access: { 'pppoe-server': { enabled: true, interface: [] } },
     }), /Minimal satu antarmuka/);
     assert.throws(() => compileFreeradiusClientsConfig({
-      access: { radius: { enabled: true, server: [] } },
-    }), /Minimal satu server/);
+      access: { 'freeradius-server': { enabled: true, 'nas-client': [] } },
+    }), /Minimal satu nas-client/);
     assert.throws(() => compileFreeradiusClientsConfig({
       access: {
-        radius: {
+        'freeradius-server': {
           enabled: true,
-          server: [
-            { name: 'rad1', address: '192.0.2.20' },
-            { name: 'rad2', address: '192.0.2.20' },
+          'nas-client': [
+            { name: 'nas1', ipaddr: '192.0.2.20' },
+            { name: 'nas2', ipaddr: '192.0.2.20' },
           ],
         },
       },

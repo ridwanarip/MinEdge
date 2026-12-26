@@ -59,6 +59,13 @@ function assertPort(port, field) {
   return port;
 }
 
+function isIpv4InCidr(ip, cidr) {
+  const [netIp, lenStr] = cidr.split('/');
+  const prefixLen = Number(lenStr);
+  const mask = prefixLen === 0 ? 0 : (0xffffffff << (32 - prefixLen)) >>> 0;
+  return ((ipv4ToUint32(ip) & mask) >>> 0) === ((ipv4ToUint32(netIp) & mask) >>> 0);
+}
+
 export function compileUnboundConfig(rootPayload) {
   const services = rootPayload?.['minedge-services:services'] ?? rootPayload?.services ?? rootPayload;
   const dns = services?.dns ?? {};
@@ -77,14 +84,34 @@ export function compileUnboundConfig(rootPayload) {
     '  hide-identity: yes',
     '  hide-version: yes',
     '  qname-minimisation: yes',
+    '  access-control: 127.0.0.0/8 allow',
+    '  access-control: ::1 allow',
   ];
+
+  const allowSubnets = new Set();
+  if (Array.isArray(dns['allow-subnet'])) {
+    for (const subnet of dns['allow-subnet']) {
+      allowSubnets.add(assertCidr(subnet, null, 'services.dns.allow-subnet'));
+    }
+  } else if (Array.isArray(services?.dhcpv4?.subnet)) {
+    for (const sub of services.dhcpv4.subnet) {
+      if (sub?.prefix) {
+        allowSubnets.add(assertCidr(sub.prefix, 4, 'services.dhcpv4.subnet[].prefix'));
+      }
+    }
+  }
+  for (const subnet of allowSubnets) {
+    lines.push(`  access-control: ${subnet} allow`);
+  }
 
   const ifaces = Array.isArray(dns['listen-interface']) ? dns['listen-interface'] : [];
   for (const iface of ifaces) {
     lines.push(`  interface: ${assertIface(iface, 'services.dns.listen-interface')}`);
   }
 
-  if (dns.dnssec !== false) {
+  // Pada Debian Trixie, /etc/unbound/unbound.conf.d/root-auto-trust-anchor-file.conf sudah menyetel
+  // auto-trust-anchor-file; hindari duplikasi agar unbound-checkconf tidak gagal.
+  if (dns.dnssec !== false && dns['manage-trust-anchor'] === true) {
     lines.push('  auto-trust-anchor-file: "/var/lib/unbound/root.key"');
   }
   if (dns['dot-enabled']) {
@@ -122,18 +149,30 @@ export function compileKeaDhcp4Config(rootPayload) {
     }
     const iface = assertIface(s.interface, `dhcpv4.subnet[${s.name}].interface`);
     ifaces.add(iface);
+    const subnetPrefix = assertCidr(s.prefix, 4, `dhcpv4.subnet[${s.name}].prefix`);
     const poolStart = assertIp(s['pool-start'], 4, `dhcpv4.subnet[${s.name}].pool-start`);
     const poolEnd = assertIp(s['pool-end'], 4, `dhcpv4.subnet[${s.name}].pool-end`);
+    if (ipv4ToUint32(poolStart) > ipv4ToUint32(poolEnd)) {
+      throw new Error(`Rentang pool DHCPv4 terbalik pada '${s.name}': ${poolStart} > ${poolEnd}`);
+    }
+    if (!isIpv4InCidr(poolStart, subnetPrefix) || !isIpv4InCidr(poolEnd, subnetPrefix)) {
+      throw new Error(
+        `Pool DHCPv4 (${poolStart} - ${poolEnd}) pada '${s.name}' berada di luar subnet ${subnetPrefix}.`
+      );
+    }
     const optionData = [];
     if (s.gateway) {
-      optionData.push({ name: 'routers', data: assertIp(s.gateway, 4, `dhcpv4.subnet[${s.name}].gateway`) });
+      const gw = assertIp(s.gateway, 4, `dhcpv4.subnet[${s.name}].gateway`);
+      if (!isIpv4InCidr(gw, subnetPrefix)) {
+        throw new Error(`Gateway DHCPv4 (${gw}) pada '${s.name}' berada di luar subnet ${subnetPrefix}.`);
+      }
+      optionData.push({ name: 'routers', data: gw });
     }
     if (Array.isArray(s['dns-server']) && s['dns-server'].length > 0) {
       const dnsList = s['dns-server'].map((d) => assertIp(d, 4, `dhcpv4.subnet[${s.name}].dns-server`));
       optionData.push({ name: 'domain-name-servers', data: dnsList.join(', ') });
     }
 
-    const subnetPrefix = assertCidr(s.prefix, 4, `dhcpv4.subnet[${s.name}].prefix`);
     return {
       id: idx + 1,
       subnet: subnetPrefix,
@@ -380,6 +419,22 @@ function validateRadiusServers(servers) {
   return validated;
 }
 
+export function renderAccelPppSecrets(templateContent, secretMap = {}, { strict = false } = {}) {
+  return String(templateContent).replace(/@(MINEDGE_RADIUS_[A-Z0-9_]+)@/g, (match, key) => {
+    const val = secretMap[key];
+    if (typeof val !== 'string' || val.length === 0) {
+      if (strict) {
+        throw new Error(`Secret RADIUS '${key}' belum tersedia untuk rendering accel-ppp.conf.`);
+      }
+      return match;
+    }
+    if (/[\r\n,]/.test(val)) {
+      throw new Error(`Nilai secret RADIUS '${key}' mengandung karakter terlarang.`);
+    }
+    return val;
+  });
+}
+
 export function compileAccelPppConfig(rootPayload) {
   const access = rootPayload?.['minedge-access:access'] ?? rootPayload?.access ?? rootPayload;
   const pppoe = access?.['pppoe-server'] ?? {};
@@ -455,15 +510,16 @@ export function compileAccelPppConfig(rootPayload) {
       '[radius]',
       'dictionary=/usr/share/accel-ppp/radius/dictionary',
       `timeout=${maxTimeout}`,
+      '# Token @MINEDGE_RADIUS_*@ dirender oleh renderAccelPppSecrets() dari STATE sebelum accel-pppd start',
       '# Batasi akses UDP CoA/DM di nftables hanya dari IP server RADIUS tepercaya',
-      `dae-server=${daeBind},$ENV{MINEDGE_RADIUS_DAE_SECRET}`,
+      `dae-server=${daeBind},@MINEDGE_RADIUS_DAE_SECRET@`,
     );
     for (const srv of radiusServers) {
       const formattedAddr = net.isIP(srv.addr) === 6 ? `[${srv.addr}]` : srv.addr;
       const envKey = `MINEDGE_RADIUS_SECRET_${srv.name.toUpperCase().replace(/-/g, '_')}`;
       lines.push(
         `# Server: ${srv.name} (secret dimuat dari /etc/minedge/secrets/radius-${srv.name}.key pada STATE)`,
-        `server=${formattedAddr},$ENV{${envKey}},auth-port=${srv.authPort},acct-port=${srv.acctPort}`,
+        `server=${formattedAddr},@${envKey}@,auth-port=${srv.authPort},acct-port=${srv.acctPort}`,
       );
     }
   }
@@ -473,28 +529,52 @@ export function compileAccelPppConfig(rootPayload) {
 
 export function compileFreeradiusClientsConfig(rootPayload) {
   const access = rootPayload?.['minedge-access:access'] ?? rootPayload?.access ?? rootPayload;
-  const radius = access?.radius ?? {};
-  if (!radius.enabled) {
+  const frServer = access?.['freeradius-server'] ?? {};
+  if (!frServer.enabled) {
     return '# Generated by minedge-svcd (FreeRADIUS disabled)\n';
   }
 
-  const rawServers = Array.isArray(radius.server) ? radius.server : [];
-  if (rawServers.length === 0) {
-    throw new Error('Minimal satu server wajib diisi saat access.radius.enabled = true.');
+  const rawClients = Array.isArray(frServer['nas-client']) ? frServer['nas-client'] : [];
+  if (rawClients.length === 0) {
+    throw new Error('Minimal satu nas-client wajib diisi saat access.freeradius-server.enabled = true.');
   }
-  const servers = validateRadiusServers(rawServers);
+
+  const seenNames = new Set();
+  const seenAddrs = new Set();
+  const clients = [];
+  for (const cli of rawClients) {
+    if (!cli || typeof cli.name !== 'string' || !NAME_RE.test(cli.name)) {
+      throw new Error(`Nama NAS client FreeRADIUS tidak valid: ${cli?.name}`);
+    }
+    if (seenNames.has(cli.name)) {
+      throw new Error(`Nama NAS client FreeRADIUS duplikat: ${cli.name}`);
+    }
+    const rawAddr = cli.ipaddr;
+    const ipaddr = typeof rawAddr === 'string' && rawAddr.includes('/')
+      ? assertCidr(rawAddr, null, `access.freeradius-server.nas-client[${cli.name}].ipaddr`)
+      : assertIp(rawAddr, null, `access.freeradius-server.nas-client[${cli.name}].ipaddr`);
+    if (seenAddrs.has(ipaddr)) {
+      throw new Error(`Alamat NAS client FreeRADIUS duplikat: ${ipaddr}`);
+    }
+    seenNames.add(cli.name);
+    seenAddrs.add(ipaddr);
+    clients.push({
+      name: cli.name,
+      ipaddr,
+      requireMessageAuthenticator: cli['require-message-authenticator'] !== false,
+    });
+  }
 
   const lines = [
-    '# Generated deterministically by minedge-svcd (shared secret per-client dimuat dari STATE terenkripsi)',
+    '# Generated deterministically by minedge-svcd (shared secret per-NAS dimuat dari env/STATE terenkripsi)',
   ];
-  for (const srv of servers) {
-    const envKey = `MINEDGE_RADIUS_SECRET_${srv.name.toUpperCase().replace(/-/g, '_')}`;
+  for (const cli of clients) {
+    const envKey = `MINEDGE_FREERADIUS_CLIENT_SECRET_${cli.name.toUpperCase().replace(/-/g, '_')}`;
     lines.push(
-      `client ${srv.name} {`,
-      `  ipaddr = ${srv.addr}`,
-      `  secret = $ENV{${envKey}}`,
-      '  require_message_authenticator = yes',
-      `  # auth_port=${srv.authPort} acct_port=${srv.acctPort} coa_port=${srv.coaPort} timeout=${srv.timeoutSec}s`,
+      `client ${cli.name} {`,
+      `  ipaddr = ${cli.ipaddr}`,
+      `  secret = "$ENV{${envKey}}"`,
+      `  require_message_authenticator = ${cli.requireMessageAuthenticator ? 'yes' : 'no'}`,
       '}',
       ''
     );

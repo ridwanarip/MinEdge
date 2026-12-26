@@ -13,14 +13,28 @@ function assertUint32(value, field) {
 }
 
 function ipv6ToBigInt(ip) {
-  const halves = ip.split('::');
+  let normalized = ip;
+  const lastColon = normalized.lastIndexOf(':');
+  if (lastColon !== -1 && normalized.slice(lastColon + 1).includes('.')) {
+    const ipv4Part = normalized.slice(lastColon + 1);
+    const octets = ipv4Part.split('.').map(Number);
+    if (octets.length !== 4 || octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) {
+      throw new Error(`Alamat IPv6 tidak valid: ${ip}`);
+    }
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    normalized = `${normalized.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+  const halves = normalized.split('::');
   if (halves.length > 2) throw new Error(`Alamat IPv6 tidak valid: ${ip}`);
   const left = halves[0] ? halves[0].split(':') : [];
   const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
   const missing = 8 - (left.length + right.length);
+  if (missing < 0) throw new Error(`Alamat IPv6 tidak valid: ${ip}`);
   const groups = halves.length === 2
     ? [...left, ...Array(missing).fill('0'), ...right]
     : left;
+  if (groups.length !== 8) throw new Error(`Alamat IPv6 tidak valid: ${ip}`);
   return groups.reduce((acc, g) => (acc << 16n) | BigInt(parseInt(g || '0', 16)), 0n);
 }
 

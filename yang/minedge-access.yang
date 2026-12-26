@@ -68,7 +68,7 @@ module minedge-access {
 
     container radius {
       description
-        "Integrasi FreeRADIUS / Accounting / CoA (RFC 2865, 2866, 5176).";
+        "Konfigurasi upstream server RADIUS untuk klien NAS accel-ppp (RFC 2865, 2866, 5176).";
 
       leaf enabled {
         type boolean;
@@ -110,6 +110,41 @@ module minedge-access {
             range "1..30";
           }
           default 5;
+        }
+      }
+    }
+
+    container freeradius-server {
+      description
+        "Konfigurasi daemon FreeRADIUS lokal dan daftar klien NAS yang diizinkan mengirim request.";
+
+      leaf enabled {
+        type boolean;
+        default false;
+      }
+
+      list nas-client {
+        key "name";
+
+        leaf name {
+          type string {
+            length "1..32";
+            pattern "[a-zA-Z0-9_-]+";
+          }
+        }
+
+        leaf ipaddr {
+          type inet:ip-prefix;
+          mandatory true;
+          description
+            "Alamat IP atau prefix CIDR NAS pengirim request RADIUS (mis. 127.0.0.1/32 atau 192.168.10.0/24).";
+        }
+
+        leaf require-message-authenticator {
+          type boolean;
+          default true;
+          description
+            "Mitigasi Blast-RADIUS (CVE-2024-3596).";
         }
       }
     }

@@ -111,7 +111,11 @@ export function compileFrrConfig(payload) {
     const routerId = assertIp(payload.bgp.routerId, 4, 'bgp.routerId');
     lines.push(`router bgp ${localAsn}`);
     lines.push(` bgp router-id ${routerId}`);
-    lines.push(' no bgp ebgp-requires-policy');
+    if (payload.bgp.ebgpRequiresPolicy === false) {
+      lines.push(' no bgp ebgp-requires-policy');
+    } else {
+      lines.push(' bgp ebgp-requires-policy');
+    }
     lines.push(' bgp graceful-restart');
 
     const neighbors = Array.isArray(payload.bgp.neighbors) ? payload.bgp.neighbors : [];
@@ -150,7 +154,10 @@ export function compileFrrConfig(payload) {
     }
     for (const n of neighbors) {
       if (net.isIP(n.address) === 4) {
-        if (n.maxPrefix) {
+        if (n.maxPrefix !== undefined) {
+          if (!Number.isInteger(n.maxPrefix) || n.maxPrefix < 1 || n.maxPrefix > 10000000) {
+            throw new Error(`maxPrefix tidak valid pada ${n.address}: ${n.maxPrefix}`);
+          }
           lines.push(`  neighbor ${n.address} maximum-prefix ${n.maxPrefix}`);
         }
         if (payload.rpki?.enabled) {
@@ -168,7 +175,10 @@ export function compileFrrConfig(payload) {
       for (const n of neighbors) {
         if (net.isIP(n.address) === 6) {
           lines.push(`  neighbor ${n.address} activate`);
-          if (n.maxPrefix) {
+          if (n.maxPrefix !== undefined) {
+            if (!Number.isInteger(n.maxPrefix) || n.maxPrefix < 1 || n.maxPrefix > 10000000) {
+              throw new Error(`maxPrefix tidak valid pada ${n.address}: ${n.maxPrefix}`);
+            }
             lines.push(`  neighbor ${n.address} maximum-prefix ${n.maxPrefix}`);
           }
           if (payload.rpki?.enabled) {
@@ -203,8 +213,10 @@ export function compileFrrConfig(payload) {
     lines.push(` ospf router-id ${rid}`);
     for (const netEntry of payload.ospf.networks ?? []) {
       const prefix = assertCidr(netEntry.prefix, 'ospf.networks[].prefix');
-      const area = netEntry.area ?? '0.0.0.0';
-      if (!/^\d+(\.\d+){0,3}$/.test(String(area))) {
+      const area = String(netEntry.area ?? '0.0.0.0');
+      const validIntArea = /^\d+$/.test(area) && Number(area) <= 4294967295;
+      const validIpArea = net.isIP(area) === 4;
+      if (!validIntArea && !validIpArea) {
         throw new Error(`Area OSPF tidak valid: ${area}`);
       }
       lines.push(` network ${prefix} area ${area}`);

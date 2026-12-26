@@ -8,6 +8,7 @@ import {
   createDeployApplyHooks,
   createSysrepoClient,
   MINEDGE_YANG_MODULES,
+  resolveReloadCommands,
   syncFromSysrepo,
 } from '../lib/sysrepo-bridge.mjs';
 import { SysrepoOrchestrator } from '../lib/transaction.mjs';
@@ -111,6 +112,62 @@ describe('sysrepo daemon bridge & atomic deploy hooks', () => {
       assert.equal(await fs.readFile(chronyPath, 'utf8'), 'pool old.example iburst\n');
       await assert.rejects(() => fs.access(path.join(tmpRoot, 'etc/rsyslog.d/60-minedge.conf')));
       assert.equal(reloaded.length, 4);
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('scopes reloads to changed artifacts, recovers partial reload failure, and avoids nft -c on deleted new main config', async () => {
+    assert.deepEqual(resolveReloadCommands('minedge-svcd', ['unbound.conf']), [
+      ['unbound-checkconf'],
+      ['systemctl', 'reload-or-restart', 'unbound.service'],
+    ]);
+    assert.deepEqual(resolveReloadCommands('minedge-svcd', ['swanctl.conf', 'wg0.conf']), [
+      ['swanctl', '--load-all'],
+      ['systemctl', 'reload-or-restart', 'wg-quick@wg0.service'],
+    ]);
+    assert.deepEqual(
+      resolveReloadCommands('minedge-fwd', ['minedge.nft'], { deletedFiles: ['minedge.nft'] }),
+      []
+    );
+
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'minedge-partial-'));
+    try {
+      const chronyPath = path.join(tmpRoot, 'etc/chrony/chrony.conf');
+      await fs.mkdir(path.dirname(chronyPath), { recursive: true });
+      await fs.writeFile(chronyPath, 'pool old.example iburst\n', 'utf8');
+
+      const cmds = [];
+      let failRsyslog = true;
+      const hooks = createDeployApplyHooks({
+        rootDir: tmpRoot,
+        dryRun: false,
+        reload: true,
+        execFileFn: async (bin, args) => {
+          const joined = `${bin} ${args.join(' ')}`;
+          cmds.push(joined);
+          if (failRsyslog && joined.includes('rsyslog.service')) {
+            throw new Error('rsyslog reload boom');
+          }
+          return { stdout: '', stderr: '' };
+        },
+      });
+
+      await assert.rejects(
+        () =>
+          hooks.apply('minedge-obs', {
+            'chrony.conf': 'pool broken.example iburst\n',
+            'rsyslog-minedge.conf': '# broken\n',
+          }),
+        /rsyslog reload boom/
+      );
+      assert.equal(await fs.readFile(chronyPath, 'utf8'), 'pool old.example iburst\n');
+      // chrony.service must be reloaded again after restoring backup
+      assert.deepEqual(cmds, [
+        'systemctl reload-or-restart chrony.service',
+        'systemctl reload-or-restart rsyslog.service',
+        'systemctl reload-or-restart chrony.service',
+      ]);
     } finally {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     }

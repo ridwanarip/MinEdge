@@ -92,6 +92,7 @@
     "conntrack-sync": {
       "enabled": false,
       "interface": "ha0",
+      "local-address": "10.255.0.1",
       "peer-address": "10.255.0.2",
       "mode": "ftfw"
     },

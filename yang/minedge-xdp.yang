@@ -45,7 +45,7 @@ module minedge-xdp {
 
     container ddos-ratelimit {
       description
-        "Batas laju stateless anti-flood SYN/UDP per antarmuka.";
+        "Batas laju agregat stateless anti-flood SYN/UDP per antarmuka.";
 
       leaf syn-pps-limit {
         type uint32;

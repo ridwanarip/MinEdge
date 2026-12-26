@@ -25,6 +25,28 @@ function assertPort(port, field) {
 // pasang keluaran ke /etc/chrony/chrony.conf (atau drop-in /etc/chrony/conf.d/),
 // bukan /etc/chrony.conf. Unit chrony.service bawaan memakai ExecStart=!/usr/sbin/chronyd $DAEMON_OPTS
 // dari /etc/default/chrony (DAEMON_OPTS="-F 1") serta driftfile bawaan /var/lib/chrony/chrony.drift.
+function assertCidr(prefix, field) {
+  if (typeof prefix !== 'string' || !prefix.includes('/')) {
+    throw new Error(`CIDR tidak valid pada ${field}: ${prefix}`);
+  }
+  const parts = prefix.split('/');
+  if (parts.length !== 2) {
+    throw new Error(`CIDR tidak valid pada ${field}: ${prefix}`);
+  }
+  const [ip, lenStr] = parts;
+  const family = net.isIP(ip);
+  if (family === 0 || !/^\d+$/.test(lenStr)) {
+    throw new Error(`CIDR tidak valid pada ${field}: ${prefix}`);
+  }
+  const len = Number(lenStr);
+  if (len < 0 || len > (family === 4 ? 32 : 128)) {
+    throw new Error(`CIDR tidak valid pada ${field}: ${prefix}`);
+  }
+  return prefix;
+}
+
+const PTP_DEV_RE = /^\/dev\/ptp\d+$/;
+
 export function compileChronyConfig(payload) {
   const servers = Array.isArray(payload?.ntpServers) && payload.ntpServers.length > 0
     ? payload.ntpServers
@@ -32,18 +54,36 @@ export function compileChronyConfig(payload) {
 
   const lines = [
     '# Generated deterministically by minedge-obs',
-    'driftfile /var/lib/chrony/drift',
+    'driftfile /var/lib/chrony/chrony.drift',
     'makestep 1.0 3',
     'rtcsync',
   ];
   for (const s of servers) {
     lines.push(`pool ${assertHost(s, 'ntpServers')} iburst`);
   }
-  if (payload?.ptpInterface) {
-    if (!IFACE_RE.test(payload.ptpInterface)) {
+
+  const allowSubnets = Array.isArray(payload?.allowSubnets) ? payload.allowSubnets : [];
+  for (const cidr of allowSubnets) {
+    lines.push(`allow ${assertCidr(cidr, 'allowSubnets')}`);
+  }
+
+  if (payload?.ptpDevice || payload?.ptpInterface) {
+    if (payload.ptpInterface && !IFACE_RE.test(payload.ptpInterface)) {
       throw new Error(`ptpInterface tidak valid: ${payload.ptpInterface}`);
     }
-    lines.push(`refclock PHC /dev/ptp0 poll 3 dpoll -2 offset 0`);
+    let ptpDev = payload.ptpDevice ?? null;
+    if (ptpDev) {
+      if (typeof ptpDev !== 'string' || !PTP_DEV_RE.test(ptpDev)) {
+        throw new Error(`ptpDevice tidak valid (harus /dev/ptpN): ${ptpDev}`);
+      }
+    } else {
+      const idxMatch = String(payload.ptpInterface).match(/(\d+)$/);
+      ptpDev = `/dev/ptp${idxMatch ? idxMatch[1] : '0'}`;
+    }
+    if (payload.ptpInterface) {
+      lines.push(`# PTP interface: ${payload.ptpInterface}`);
+    }
+    lines.push(`refclock PHC ${ptpDev} poll 3 dpoll -2 offset 0`);
   }
   lines.push('logdir /var/log/chrony');
   return `${lines.join('\n')}\n`;

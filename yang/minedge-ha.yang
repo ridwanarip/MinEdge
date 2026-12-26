@@ -105,6 +105,12 @@ module minedge-ha {
         }
       }
 
+      leaf local-address {
+        type inet:ip-address-no-zone;
+        description
+          "Alamat IP lokal spesifik pada antarmuka sinkronisasi conntrackd.";
+      }
+
       leaf peer-address {
         type inet:ip-address-no-zone;
       }

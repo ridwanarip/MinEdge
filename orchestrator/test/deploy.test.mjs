@@ -61,4 +61,50 @@ describe('orchestrator Debian Trixie deploy mapper', () => {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it('maps XDP plan, sets Debian daemon ownership metadata, and renders accel-ppp secrets on deploy', async () => {
+    assert.deepEqual(resolveArtifactTarget('minedge-fwd', 'xdp-map-plan.json'), {
+      target: 'var/lib/minedge/xdp-map-plan.json',
+      mode: 0o640,
+    });
+    assert.deepEqual(resolveArtifactTarget('minedge-frr', 'frr.conf'), {
+      target: 'etc/frr/frr.conf',
+      mode: 0o640,
+      owner: 'frr',
+      group: 'frr',
+    });
+    assert.deepEqual(resolveArtifactTarget('minedge-svcd', 'kea-dhcp4.conf'), {
+      target: 'etc/kea/kea-dhcp4.conf',
+      mode: 0o640,
+      owner: 'root',
+      group: '_kea',
+    });
+    assert.deepEqual(resolveArtifactTarget('minedge-svcd', 'freeradius-clients.conf'), {
+      target: 'etc/freeradius/3.0/clients.d/minedge.conf',
+      mode: 0o640,
+      owner: 'root',
+      group: 'freerad',
+    });
+
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'minedge-deploy-secrets-'));
+    try {
+      const res = await applyDeployment(
+        {
+          'minedge-fwd': { 'xdp-map-plan.json': '{"enabled":true}\n' },
+          'minedge-svcd': { 'accel-ppp.conf': 'dae-server=0.0.0.0:3799,@MINEDGE_RADIUS_DAE_SECRET@\n' },
+        },
+        {
+          rootDir: tmpRoot,
+          dryRun: false,
+          accelPppSecrets: { MINEDGE_RADIUS_DAE_SECRET: 'super-dae-secret' },
+          strictSecrets: true,
+        }
+      );
+      assert.equal(res.written, 2);
+      const accel = await fs.readFile(path.join(tmpRoot, 'etc/accel-ppp.conf'), 'utf8');
+      assert.match(accel, /dae-server=0\.0\.0\.0:3799,super-dae-secret/);
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

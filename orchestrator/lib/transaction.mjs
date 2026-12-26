@@ -231,6 +231,7 @@ export class SysrepoOrchestrator {
   async commit(options = {}) {
     const {
       confirmTimeoutSec = 0,
+      waitForConfirm = false,
       actor = 'system',
       role = null,
       note = 'commit',
@@ -338,7 +339,7 @@ export class SysrepoOrchestrator {
       this._confirmTimer = setTimeout(() => {
         this._handleConfirmTimeout(pending).catch(() => {});
       }, confirmTimeoutSec * 1000);
-      if (typeof this._confirmTimer.unref === 'function') {
+      if (!waitForConfirm && typeof this._confirmTimer.unref === 'function') {
         this._confirmTimer.unref();
       }
 

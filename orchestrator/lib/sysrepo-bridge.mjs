@@ -6,7 +6,8 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { planDeployment, resolveArtifactTarget } from './deploy.mjs';
+import { renderAccelPppSecrets } from '../../adapters/minedge-svcd/lib/compiler.mjs';
+import { applyArtifactOwnership, planDeployment, resolveArtifactTarget } from './deploy.mjs';
 import { deepMerge } from './transaction.mjs';
 
 export const MINEDGE_YANG_MODULES = Object.freeze([
@@ -26,6 +27,16 @@ export const VALID_DATASTORES = new Set(['running', 'candidate', 'startup']);
 
 export const DEFAULT_SYSREPO_TIMEOUT_MS = 10_000;
 export const DEFAULT_RELOAD_TIMEOUT_MS = 10_000;
+
+const WG_IFACE_RE = /^[a-zA-Z0-9._-]{1,15}$/;
+
+// Drop-in directories: saat file dihapus selama abort, daemon tetap perlu di-reload agar drop-in dilepas.
+const DROPIN_ARTIFACTS = new Set([
+  'unbound.conf',
+  'swanctl.conf',
+  'freeradius-clients.conf',
+  'rsyslog-minedge.conf',
+]);
 
 // Allowlist perintah validasi/reload tanpa shell per adapter (prioritas 10 -> 60).
 export const SERVICE_RELOAD_ALLOWLIST = Object.freeze({
@@ -47,12 +58,77 @@ export const SERVICE_RELOAD_ALLOWLIST = Object.freeze({
     Object.freeze(['unbound-checkconf']),
     Object.freeze(['systemctl', 'reload-or-restart', 'unbound.service']),
     Object.freeze(['systemctl', 'reload-or-restart', 'kea-dhcp4-server.service']),
+    Object.freeze(['swanctl', '--load-all']),
+    Object.freeze(['systemctl', 'reload-or-restart', 'accel-ppp.service']),
+    Object.freeze(['systemctl', 'reload-or-restart', 'freeradius.service']),
   ]),
   'minedge-obs': Object.freeze([
     Object.freeze(['systemctl', 'reload-or-restart', 'chrony.service']),
     Object.freeze(['systemctl', 'reload-or-restart', 'rsyslog.service']),
+    Object.freeze(['systemctl', 'reload-or-restart', 'pmacctd.service']),
   ]),
 });
+
+export function resolveReloadCommands(adapterId, fileNames = null, { deletedFiles = [] } = {}) {
+  if (!Array.isArray(fileNames)) {
+    return SERVICE_RELOAD_ALLOWLIST[adapterId] ?? [];
+  }
+  const deleted = new Set(deletedFiles);
+  const cmds = [];
+  const seen = new Set();
+  const add = (argv) => {
+    const key = argv.join('\0');
+    if (!seen.has(key)) {
+      seen.add(key);
+      cmds.push(argv);
+    }
+  };
+
+  for (const fileName of fileNames) {
+    const wasDeleted = deleted.has(fileName);
+    const isDropIn = DROPIN_ARTIFACTS.has(fileName) ||
+      (adapterId === 'minedge-netd' && (fileName.endsWith('.network') || fileName.endsWith('.netdev')));
+    if (wasDeleted && !isDropIn) {
+      continue;
+    }
+
+    if (adapterId === 'minedge-netd' && (fileName.endsWith('.network') || fileName.endsWith('.netdev'))) {
+      add(['networkctl', 'reload']);
+    } else if (adapterId === 'minedge-fwd' && fileName === 'minedge.nft') {
+      add(['nft', '-c', '-f', '/etc/nftables.conf']);
+      add(['nft', '-f', '/etc/nftables.conf']);
+    } else if (adapterId === 'minedge-frr' && fileName === 'frr.conf') {
+      add(['systemctl', 'reload-or-restart', 'frr.service']);
+    } else if (adapterId === 'minedge-ha') {
+      if (fileName === 'keepalived.conf') add(['systemctl', 'reload-or-restart', 'keepalived.service']);
+      else if (fileName === 'conntrackd.conf') add(['systemctl', 'reload-or-restart', 'conntrackd.service']);
+    } else if (adapterId === 'minedge-svcd') {
+      if (fileName === 'unbound.conf') {
+        add(['unbound-checkconf']);
+        add(['systemctl', 'reload-or-restart', 'unbound.service']);
+      } else if (fileName === 'kea-dhcp4.conf') {
+        add(['systemctl', 'reload-or-restart', 'kea-dhcp4-server.service']);
+      } else if (fileName === 'swanctl.conf') {
+        add(['swanctl', '--load-all']);
+      } else if (fileName === 'accel-ppp.conf') {
+        add(['systemctl', 'reload-or-restart', 'accel-ppp.service']);
+      } else if (fileName === 'freeradius-clients.conf') {
+        add(['systemctl', 'reload-or-restart', 'freeradius.service']);
+      } else if (fileName.endsWith('.conf') && fileName !== 'jool-nat64.json') {
+        const iface = fileName.slice(0, -'.conf'.length);
+        if (WG_IFACE_RE.test(iface)) {
+          add(['systemctl', 'reload-or-restart', `wg-quick@${iface}.service`]);
+        }
+      }
+    } else if (adapterId === 'minedge-obs') {
+      if (fileName === 'chrony.conf') add(['systemctl', 'reload-or-restart', 'chrony.service']);
+      else if (fileName === 'rsyslog-minedge.conf') add(['systemctl', 'reload-or-restart', 'rsyslog.service']);
+      else if (fileName === 'pmacctd.conf') add(['systemctl', 'reload-or-restart', 'pmacctd.service']);
+    }
+  }
+
+  return cmds;
+}
 
 function defaultExecFile(bin, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -182,12 +258,13 @@ async function readFileOrNull(filePath) {
   }
 }
 
-async function writeAtomicFile(absPath, content, mode) {
+async function writeAtomicFile(absPath, content, mode, ownership = {}) {
   await fs.mkdir(path.dirname(absPath), { recursive: true });
   const tmpPath = `${absPath}.minedge-tmp-${process.pid}`;
   await fs.writeFile(tmpPath, content, { mode });
   await fs.rename(tmpPath, absPath);
   await fs.chmod(absPath, mode);
+  await applyArtifactOwnership(absPath, ownership);
 }
 
 async function restoreBackups(backups) {
@@ -196,19 +273,19 @@ async function restoreBackups(backups) {
     if (entry.prev === null) {
       await fs.rm(entry.absPath, { force: true });
     } else {
-      await writeAtomicFile(entry.absPath, entry.prev, entry.mode);
+      await writeAtomicFile(entry.absPath, entry.prev, entry.mode, entry);
     }
   }
 }
 
-async function runAdapterReload(adapterId, execFn, timeoutMs) {
-  const commands = SERVICE_RELOAD_ALLOWLIST[adapterId];
+async function runCommands(commands, execFn, timeoutMs, { onExecuted } = {}) {
   if (!commands || commands.length === 0) return [];
   const executed = [];
   for (const argv of commands) {
     const [bin, ...args] = argv;
     await execFn(bin, args, { timeoutMs });
     executed.push(argv.join(' '));
+    if (onExecuted) onExecuted(argv);
   }
   return executed;
 }
@@ -219,6 +296,8 @@ export function createDeployApplyHooks(options = {}) {
   const reload = options.reload ?? false;
   const execFn = options.execFileFn ?? defaultExecFile;
   const reloadTimeoutMs = options.reloadTimeoutMs ?? DEFAULT_RELOAD_TIMEOUT_MS;
+  const accelPppSecrets = options.accelPppSecrets ?? null;
+  const strictSecrets = options.strictSecrets ?? false;
   const stateStore = options.stateStore ?? new Map();
   const backupStore = new Map();
 
@@ -226,7 +305,15 @@ export function createDeployApplyHooks(options = {}) {
     stateStore,
 
     async apply(adapterId, artifacts) {
-      const plan = planDeployment({ [adapterId]: artifacts }, rootDir);
+      const plan = planDeployment({ [adapterId]: artifacts }, rootDir).map((item) => {
+        if (accelPppSecrets && item.fileName === 'accel-ppp.conf') {
+          return {
+            ...item,
+            content: renderAccelPppSecrets(item.content, accelPppSecrets, { strict: strictSecrets }),
+          };
+        }
+        return item;
+      });
       if (dryRun) {
         stateStore.set(adapterId, artifacts);
         return {
@@ -238,14 +325,31 @@ export function createDeployApplyHooks(options = {}) {
       }
 
       const backups = [];
+      const succeededReloadArgvs = [];
       try {
         for (const item of plan) {
           const prev = await readFileOrNull(item.absPath);
-          backups.push({ absPath: item.absPath, prev, mode: item.mode });
-          await writeAtomicFile(item.absPath, Buffer.from(item.content, 'utf8'), item.mode);
+          backups.push({
+            fileName: item.fileName,
+            absPath: item.absPath,
+            prev,
+            mode: item.mode,
+            owner: item.owner,
+            group: item.group,
+          });
+          await writeAtomicFile(
+            item.absPath,
+            Buffer.from(item.content, 'utf8'),
+            item.mode,
+            item
+          );
         }
-        const reloaded = reload ? await runAdapterReload(adapterId, execFn, reloadTimeoutMs) : [];
-        backupStore.set(adapterId, backups);
+        const fileNames = plan.map((i) => i.fileName);
+        const commands = reload ? resolveReloadCommands(adapterId, fileNames) : [];
+        const reloaded = await runCommands(commands, execFn, reloadTimeoutMs, {
+          onExecuted: (argv) => succeededReloadArgvs.push(argv),
+        });
+        backupStore.set(adapterId, { backups, fileNames });
         stateStore.set(adapterId, artifacts);
         return {
           applied: true,
@@ -255,6 +359,21 @@ export function createDeployApplyHooks(options = {}) {
         };
       } catch (err) {
         await restoreBackups(backups);
+        if (succeededReloadArgvs.length > 0) {
+          const deleted = backups.filter((b) => b.prev === null).map((b) => b.fileName);
+          const rollbackCmds = resolveReloadCommands(
+            adapterId,
+            backups.map((b) => b.fileName),
+            { deletedFiles: deleted }
+          ).filter((argv) => succeededReloadArgvs.some((s) => s.join('\0') === argv.join('\0')));
+          for (const argv of rollbackCmds) {
+            try {
+              await execFn(argv[0], argv.slice(1), { timeoutMs: reloadTimeoutMs });
+            } catch {
+              // Best-effort daemon reload during rollback
+            }
+          }
+        }
         throw err;
       }
     },
@@ -269,19 +388,28 @@ export function createDeployApplyHooks(options = {}) {
         return { aborted: true, dryRun: true };
       }
 
-      const backups = backupStore.get(adapterId);
-      if (backups) {
-        await restoreBackups(backups);
+      const stored = backupStore.get(adapterId);
+      let fileNames = null;
+      let deletedFiles = [];
+
+      if (stored) {
+        await restoreBackups(stored.backups);
+        fileNames = stored.fileNames;
+        deletedFiles = stored.backups.filter((b) => b.prev === null).map((b) => b.fileName);
         backupStore.delete(adapterId);
       } else if (previousArtifacts && typeof previousArtifacts === 'object') {
         const resolvedRoot = path.resolve(rootDir);
+        fileNames = Object.keys(previousArtifacts);
         for (const [fileName, content] of Object.entries(previousArtifacts)) {
-          const { target, mode } = resolveArtifactTarget(adapterId, fileName);
+          const { target, mode, owner, group } = resolveArtifactTarget(adapterId, fileName);
           const absPath = path.resolve(resolvedRoot, target);
           if (absPath !== resolvedRoot && !absPath.startsWith(`${resolvedRoot}${path.sep}`)) {
             throw new Error(`Path rollback keluar dari rootDir: ${absPath}`);
           }
-          await writeAtomicFile(absPath, Buffer.from(String(content), 'utf8'), mode);
+          const rendered = accelPppSecrets && fileName === 'accel-ppp.conf'
+            ? renderAccelPppSecrets(String(content), accelPppSecrets, { strict: strictSecrets })
+            : String(content);
+          await writeAtomicFile(absPath, Buffer.from(rendered, 'utf8'), mode, { owner, group });
         }
       }
 
@@ -291,7 +419,8 @@ export function createDeployApplyHooks(options = {}) {
         stateStore.set(adapterId, previousArtifacts);
       }
 
-      const reloaded = reload ? await runAdapterReload(adapterId, execFn, reloadTimeoutMs) : [];
+      const commands = reload ? resolveReloadCommands(adapterId, fileNames, { deletedFiles }) : [];
+      const reloaded = await runCommands(commands, execFn, reloadTimeoutMs);
       return { aborted: true, dryRun: false, reloaded };
     },
   };
@@ -304,6 +433,7 @@ export async function syncFromSysrepo({
   modules = MINEDGE_YANG_MODULES,
   role = null,
   confirmTimeoutSec = 0,
+  waitForConfirm = false,
   actor = 'sysrepo-sync',
   dryRun = true,
 } = {}) {
@@ -324,6 +454,7 @@ export async function syncFromSysrepo({
     dryRun,
     role,
     confirmTimeoutSec,
+    waitForConfirm,
     actor,
     note: `sysrepo sync (${datastore})`,
   });

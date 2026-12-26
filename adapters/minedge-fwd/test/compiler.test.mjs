@@ -81,6 +81,27 @@ describe('minedge-fwd compiler', () => {
     const disabledRules = compileFirewallRuleset(disabled);
     assert.match(disabledRules, /delete table inet minedge/);
   });
+
+  it('keeps valid nftables base chain policy drop when default policy is reject, emits idempotent table reset, and rejects duplicate zone-policy pairs', () => {
+    const cfg = loadBaseline();
+    cfg['minedge-firewall:firewall']['default-ipv6-inbound-policy'] = 'reject';
+    const ruleset = compileFirewallRuleset(cfg);
+
+    assert.match(ruleset, /^table inet minedge \{\}\ndelete table inet minedge/m);
+    assert.doesNotMatch(ruleset, /policy reject;/);
+    assert.match(ruleset, /type filter hook input priority filter; policy drop;/);
+    assert.match(ruleset, /counter reject\n\s*\}/);
+
+    const dupCfg = loadBaseline();
+    dupCfg['minedge-firewall:firewall']['zone-policy'].push({
+      name: 'lan-to-wan-dup',
+      from: 'lan',
+      'from-zone': 'lan',
+      'to-zone': 'wan',
+      action: 'drop',
+    });
+    assert.throws(() => compileFirewallRuleset(dupCfg), /Duplikasi pasangan zona/);
+  });
 });
 
 describe('minedge-fwd atomic applier', () => {

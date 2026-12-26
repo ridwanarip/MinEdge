@@ -3,6 +3,7 @@
 
 import { compileNetworkdUnits } from '../../adapters/minedge-netd/lib/compiler.mjs';
 import { compileFirewallRuleset } from '../../adapters/minedge-fwd/lib/compiler.mjs';
+import { compileXdpMapPlan } from '../../ebpf/lib/compiler.mjs';
 import { compileFrrConfig } from '../../adapters/minedge-frr/lib/compiler.mjs';
 import {
   compileConntrackdConfig,
@@ -44,6 +45,10 @@ export function extractFrrPayload(config) {
 
 export function hasFirewallConfig(config) {
   return hasOwn(config, 'minedge-firewall:firewall') || hasOwn(config, 'firewall');
+}
+
+export function hasXdpConfig(config) {
+  return hasOwn(config, 'minedge-xdp:xdp') || hasOwn(config, 'xdp');
 }
 
 export function hasHaConfig(config) {
@@ -108,8 +113,14 @@ export function createDefaultAdapters(hooks = createInMemoryApplyHooks()) {
       return compileNetworkdUnits(payload);
     }),
     wrap('minedge-fwd', 20, (config) => {
-      if (!hasFirewallConfig(config)) return null;
-      return { 'minedge.nft': compileFirewallRuleset(config) };
+      const out = {};
+      if (hasFirewallConfig(config)) {
+        out['minedge.nft'] = compileFirewallRuleset(config);
+      }
+      if (hasXdpConfig(config)) {
+        out['xdp-map-plan.json'] = `${JSON.stringify(compileXdpMapPlan(config), null, 2)}\n`;
+      }
+      return Object.keys(out).length > 0 ? out : null;
     }),
     wrap('minedge-frr', 30, (config) => {
       const payload = extractFrrPayload(config);
@@ -144,8 +155,15 @@ export function createDefaultAdapters(hooks = createInMemoryApplyHooks()) {
     wrap('minedge-obs', 60, (config) => {
       if (!hasTelemetryConfig(config)) return null;
       const tel = config['minedge-telemetry:telemetry'] ?? config.telemetry ?? config;
+      const services = config['minedge-services:services'] ?? config.services ?? {};
+      const dhcpSubnets = Array.isArray(services?.dhcpv4?.subnet)
+        ? services.dhcpv4.subnet.map((s) => s?.prefix).filter(Boolean)
+        : [];
+      const explicitAllow = config.allowSubnets ?? tel.allowSubnets ?? tel['allow-subnet'];
       const chronyPayload = {
         ntpServers: config.ntpServers ?? tel.ntpServers,
+        allowSubnets: Array.isArray(explicitAllow) ? explicitAllow : dhcpSubnets,
+        ptpDevice: config.ptpDevice ?? tel.ptpDevice ?? tel['ptp-device'],
         ptpInterface: config.ptpInterface ?? tel.ptpInterface,
       };
       return {

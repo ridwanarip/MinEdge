@@ -47,15 +47,52 @@ describe('minedge-ha compiler', () => {
     assert.match(out, /Interface ha0/);
   });
 
-  it('uses :: wildcard bind address when conntrack-sync peer is IPv6', () => {
+  it('requires explicit matching-family local-address for conntrack-sync and emits IPv6 bind properly', () => {
     const cfg = loadBaseline();
     cfg['minedge-ha:ha']['conntrack-sync'].enabled = true;
+    cfg['minedge-ha:ha']['conntrack-sync']['local-address'] = 'fd00::1';
     cfg['minedge-ha:ha']['conntrack-sync']['peer-address'] = 'fd00::2';
 
     const out = compileConntrackdConfig(cfg);
-    assert.match(out, /IPv6_address ::/);
-    assert.doesNotMatch(out, /IPv6_address 0\.0\.0\.0/);
+    assert.match(out, /IPv6_address fd00::1/);
+    assert.doesNotMatch(out, /IPv6_address ::$/m);
     assert.match(out, /IPv6_Destination_Address fd00::2/);
+
+    const missingLocal = loadBaseline();
+    missingLocal['minedge-ha:ha']['conntrack-sync'].enabled = true;
+    delete missingLocal['minedge-ha:ha']['conntrack-sync']['local-address'];
+    assert.throws(() => compileConntrackdConfig(missingLocal), /membutuhkan interface, local-address/);
+
+    const wildcardLocal = loadBaseline();
+    wildcardLocal['minedge-ha:ha']['conntrack-sync'].enabled = true;
+    wildcardLocal['minedge-ha:ha']['conntrack-sync']['local-address'] = '0.0.0.0';
+    assert.throws(() => compileConntrackdConfig(wildcardLocal), /wajib IP lokal unik/);
+
+    const mismatchFamily = loadBaseline();
+    mismatchFamily['minedge-ha:ha']['conntrack-sync'].enabled = true;
+    mismatchFamily['minedge-ha:ha']['conntrack-sync']['local-address'] = '10.255.0.1';
+    mismatchFamily['minedge-ha:ha']['conntrack-sync']['peer-address'] = 'fd00::2';
+    assert.throws(() => compileConntrackdConfig(mismatchFamily), /Keluarga alamat/);
+  });
+
+  it('places virtual-ipv6 in virtual_ipaddress directly when instance is IPv6-only (VRRPv3)', () => {
+    const cfg = loadBaseline();
+    cfg['minedge-ha:ha'].vrrp.enabled = true;
+    cfg['minedge-ha:ha'].vrrp.instance = [
+      {
+        name: 'lan-v6',
+        vrid: 61,
+        interface: 'lan0',
+        priority: 120,
+        'advert-interval-ms': 1000,
+        preempt: false,
+        'virtual-ipv4': [],
+        'virtual-ipv6': ['2001:db8:10::1/64'],
+      },
+    ];
+    const out = compileKeepalivedConfig(cfg);
+    assert.match(out, /virtual_ipaddress \{\n\s*2001:db8:10::1\/64/);
+    assert.doesNotMatch(out, /virtual_ipaddress_excluded/);
   });
 
   it('rejects injected interface names, duplicate VRIDs, and invalid peer IP', () => {

@@ -47,6 +47,10 @@ test('runs all matching real adapters in priority order 10 -> 60 on merged YANG 
       [60, 'minedge-obs'],
     ]
   );
+  const fwdEntry = res.adapters.find((a) => a.id === 'minedge-fwd');
+  assert.ok(fwdEntry.files.some((f) => f.file === 'minedge.nft'));
+  assert.ok(fwdEntry.files.some((f) => f.file === 'xdp-map-plan.json'));
+  assert.match(orch.activeArtifacts.get('minedge-obs')['chrony.conf'], /allow 192\.168\.10\.0\/24/);
   assert.equal(orch.getStatus().revision, 1);
   orch.dispose();
 });

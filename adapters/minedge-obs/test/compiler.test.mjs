@@ -8,9 +8,16 @@ import {
 
 describe('minedge-obs compiler', () => {
   it('compiles chrony, TLS rsyslog (RFC 5424), and IPFIX pmacct configs', () => {
-    const chrony = compileChronyConfig({ ntpServers: ['id.pool.ntp.org'], ptpInterface: 'wan0' });
+    const chrony = compileChronyConfig({
+      ntpServers: ['id.pool.ntp.org'],
+      allowSubnets: ['192.168.10.0/24'],
+      ptpInterface: 'eth2',
+    });
+    assert.match(chrony, /driftfile \/var\/lib\/chrony\/chrony\.drift/);
     assert.match(chrony, /pool id\.pool\.ntp\.org iburst/);
-    assert.match(chrony, /refclock PHC \/dev\/ptp0/);
+    assert.match(chrony, /allow 192\.168\.10\.0\/24/);
+    assert.match(chrony, /# PTP interface: eth2/);
+    assert.match(chrony, /refclock PHC \/dev\/ptp2/);
 
     const rsyslog = compileRsyslogForwardConfig({
       'minedge-telemetry:telemetry': {
@@ -30,7 +37,7 @@ describe('minedge-obs compiler', () => {
     assert.match(ipfix, /sampling_rate: 500/);
   });
 
-  it('rejects invalid syslog host, IPFIX collector IP, and sampling rate', () => {
+  it('rejects invalid syslog host, IPFIX collector IP, sampling rate, allowSubnets CIDR, and ptpDevice', () => {
     assert.throws(
       () => compileRsyslogForwardConfig({ telemetry: { syslog: { enabled: true, server: 'bad host;' } } }),
       /Host tidak valid/
@@ -42,6 +49,14 @@ describe('minedge-obs compiler', () => {
     assert.throws(
       () => compilePmacctConfig({ telemetry: { ipfix: { enabled: true, collector: '192.0.2.5', 'sampling-rate': 0 } } }),
       /sampling-rate tidak valid/
+    );
+    assert.throws(
+      () => compileChronyConfig({ allowSubnets: ['not-a-cidr'] }),
+      /CIDR tidak valid/
+    );
+    assert.throws(
+      () => compileChronyConfig({ ptpDevice: '/dev/ptp0;reboot' }),
+      /ptpDevice tidak valid/
     );
   });
 });

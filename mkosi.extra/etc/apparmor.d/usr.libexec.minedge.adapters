@@ -10,6 +10,9 @@ profile minedge_adapters /usr/libexec/minedge/orchestrator/orchestrator.mjs {
 
   capability net_admin,
   capability bpf,
+  capability chown,
+  capability fowner,
+  capability dac_override,
 
   network netlink raw,
   network inet stream,
@@ -22,10 +25,30 @@ profile minedge_adapters /usr/libexec/minedge/orchestrator/orchestrator.mjs {
   /etc/minedge/** r,
   /etc/ssl/certs/** r,
 
+  # Inherit confinement (ix) untuk helper kontrol agar kompatibel dengan NoNewPrivileges=yes
+  /usr/bin/node ix,
+  /usr/bin/sysrepocfg ix,
+  /usr/bin/sysrepoctl ix,
+  /usr/bin/networkctl ix,
+  /usr/sbin/nft ix,
+  /usr/bin/systemctl ix,
+  /usr/sbin/unbound-checkconf ix,
+  /usr/sbin/swanctl ix,
+
+  # Akses IPC systemd/dbus, netlink, dan sysrepo SHM untuk helper ix
+  /etc/nftables.conf r,
+  /etc/nftables/** r,
+  /etc/unbound/** r,
+  /etc/sysrepo/** r,
+  /dev/shm/sr_* rw,
+  /run/dbus/system_bus_socket rw,
+  /run/systemd/private rw,
+
   # Scoped runtime & persistent state writes
   /run/minedge/** rw,
   /var/lib/minedge/** rw,
   /var/lib/minedge/startup/** rwk,
+  /var/lib/minedge/xdp-map-plan.json{,.minedge-tmp-*} rw,
 
   # Scoped atomic config deployment targets (matches orchestrator/lib/deploy.mjs)
   /etc/nftables.conf{,.minedge-tmp-*} rw,

@@ -55,4 +55,21 @@ describe('minedge XDP/eBPF map compiler', () => {
       /uint32 tidak valid/
     );
   });
+
+  it('supports IPv4-mapped IPv6 prefixes and validates host bits properly', () => {
+    const plan = compileXdpMapPlan({
+      xdp: {
+        enabled: true,
+        interface: ['wan0'],
+        'blocklist-prefix': ['::ffff:198.51.100.0/120'],
+      },
+    });
+    assert.equal(plan.blocklistV6.length, 1);
+    assert.equal(plan.blocklistV6[0].cidr, '::ffff:198.51.100.0/120');
+
+    assert.throws(
+      () => compileXdpMapPlan({ xdp: { enabled: true, interface: ['wan0'], 'blocklist-prefix': ['::ffff:198.51.100.5/120'] } }),
+      /host bits non-nol/
+    );
+  });
 });

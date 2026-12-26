@@ -43,7 +43,7 @@ struct {
 } stats_map SEC(".maps");
 
 struct {
-  __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+  __uint(type, BPF_MAP_TYPE_ARRAY);
   __uint(max_entries, 1);
   __type(key, __u32);
   __type(value, struct minedge_xdp_rl_state);
@@ -74,15 +74,17 @@ static __always_inline int check_ratelimit(const struct minedge_xdp_cfg *cfg,
     return 0;
 
   __u64 now = bpf_ktime_get_ns();
-  if (now - rl->window_start_ns >= MINEDGE_XDP_ONE_SEC_NS) {
-    rl->window_start_ns = now;
-    rl->syn_count = 0;
-    rl->udp_count = 0;
+  __u64 prev_start = rl->window_start_ns;
+  if (now - prev_start >= MINEDGE_XDP_ONE_SEC_NS) {
+    if (__sync_val_compare_and_swap(&rl->window_start_ns, prev_start, now) == prev_start) {
+      __sync_lock_test_and_set(&rl->syn_count, 0);
+      __sync_lock_test_and_set(&rl->udp_count, 0);
+    }
   }
 
   if (is_syn && cfg->syn_pps_limit > 0) {
-    rl->syn_count += 1;
-    if (rl->syn_count > cfg->syn_pps_limit) {
+    __u64 count = __sync_fetch_and_add(&rl->syn_count, 1) + 1;
+    if (count > cfg->syn_pps_limit) {
       if (stats)
         stats->syn_dropped += 1;
       return 1;
@@ -90,8 +92,8 @@ static __always_inline int check_ratelimit(const struct minedge_xdp_cfg *cfg,
   }
 
   if (is_udp && cfg->udp_pps_limit > 0) {
-    rl->udp_count += 1;
-    if (rl->udp_count > cfg->udp_pps_limit) {
+    __u64 count = __sync_fetch_and_add(&rl->udp_count, 1) + 1;
+    if (count > cfg->udp_pps_limit) {
       if (stats)
         stats->udp_dropped += 1;
       return 1;

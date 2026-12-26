@@ -163,6 +163,12 @@ module minedge-services {
       leaf-list forward-upstream {
         type inet:ip-address-no-zone;
       }
+
+      leaf-list allow-subnet {
+        type inet:ip-prefix;
+        description
+          "Subnet klien yang diizinkan mengirim kueri ke Unbound (access-control allow).";
+      }
     }
 
     container nat64 {

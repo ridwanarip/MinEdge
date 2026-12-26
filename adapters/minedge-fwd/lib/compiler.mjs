@@ -122,6 +122,7 @@ function normalizeFirewallConfig(rootPayload) {
   const policiesRaw = Array.isArray(fw['zone-policy']) ? fw['zone-policy'] : [];
   const policies = [];
   const seenPolicyNames = new Set();
+  const seenPolicyPairs = new Set();
   for (const p of policiesRaw) {
     if (!p || typeof p.name !== 'string' || !POLICY_NAME_RE.test(p.name)) {
       throw new Error(`Nama zone-policy tidak valid: ${p?.name}`);
@@ -135,11 +136,16 @@ function normalizeFirewallConfig(rootPayload) {
     if (!zones.has(p['from-zone']) || !zones.has(p['to-zone'])) {
       throw new Error(`Policy '${p.name}' merujuk zona yang belum didefinisikan.`);
     }
+    const pairKey = `${p['from-zone']}->${p['to-zone']}`;
+    if (seenPolicyPairs.has(pairKey)) {
+      throw new Error(`Duplikasi pasangan zona pada zone-policy '${p.name}' (${pairKey}).`);
+    }
     const action = p.action ?? 'accept';
     if (!VALID_ACTIONS.has(action)) {
       throw new Error(`Action tidak valid pada policy '${p.name}': ${action}`);
     }
     seenPolicyNames.add(p.name);
+    seenPolicyPairs.add(pairKey);
     policies.push({
       name: p.name,
       fromZone: p['from-zone'],
@@ -196,6 +202,9 @@ export function compileFirewallRuleset(rootPayload) {
     '# Generated deterministically by minedge-fwd from sysrepo/YANG datastore',
     '# Do not edit manually; apply changes via sysrepo (minedge-firewall.yang).',
     '',
+    'table inet minedge {}',
+    'delete table inet minedge',
+    '',
     'table inet minedge {',
   ];
 
@@ -240,10 +249,10 @@ export function compileFirewallRuleset(rootPayload) {
     lines.push('');
   }
 
-  // Input chain (default drop, RFC 7084/6092 compliant)
+  // Input chain (default drop; nftables base chain hanya mendukung policy accept/drop)
   const internalZones = [...cfg.zones.keys()].filter((z) => z !== 'wan');
   lines.push('  chain input {');
-  lines.push(`    type filter hook input priority filter; policy ${cfg.defaultIpv6InboundPolicy};`);
+  lines.push('    type filter hook input priority filter; policy drop;');
   lines.push('    iifname "lo" accept');
   lines.push('    ct state vmap { established : accept, related : accept, invalid : drop }');
   lines.push('    ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } limit rate 20/second accept');
@@ -278,9 +287,9 @@ export function compileFirewallRuleset(rootPayload) {
   lines.push('  }');
   lines.push('');
 
-  // Forward chain
+  // Forward chain (base chain policy wajib drop; aksi reject ditempatkan di aturan penutup)
   lines.push('  chain forward {');
-  lines.push(`    type filter hook forward priority filter; policy ${cfg.defaultIpv6InboundPolicy};`);
+  lines.push('    type filter hook forward priority filter; policy drop;');
   if (cfg.flowtable.enabled) {
     lines.push('    ip protocol { tcp, udp } ct state established meta mark != 0x100 flow add @ft');
     lines.push('    ip6 nexthdr { tcp, udp } ct state established meta mark != 0x100 flow add @ft');
