@@ -38,13 +38,13 @@ echo "[OK]   Semua skrip shell lolos bash -n"
 
 echo "=== 2. Audit Kebijakan Statis (FRR, QoS, Hardening) ==="
 python3 adapters/validator/check_frr_policy.py configs/frr/minedge-01.conf
-./scripts/audit-qos.sh
-./scripts/audit-hardening.sh
+bash ./scripts/audit-qos.sh
+bash ./scripts/audit-hardening.sh
 
 echo "=== 3. Dry-Run Build Kernel 7.3 LTS & Image A/B ==="
-./kernel/build-kernel.sh --source-dir /tmp/linux-7.3 --dry-run
-./image-builder/build-image.sh --dry-run
-./image-builder/test-qemu-ab.sh --image /tmp/minedge.raw --dry-run
+bash ./kernel/build-kernel.sh --source-dir /tmp/linux-7.3 --dry-run
+bash ./image-builder/build-image.sh --dry-run
+bash ./image-builder/test-qemu-ab.sh --image /tmp/minedge.raw --dry-run
 
 echo "=== 4. Unit Test Suite ==="
 python3 -m unittest \
