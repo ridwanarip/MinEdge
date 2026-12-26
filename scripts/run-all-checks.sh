@@ -61,8 +61,24 @@ else
 fi
 
 if command -v nft >/dev/null 2>&1; then
-  nft -c -f configs/nftables/minedge.nft
-  echo "[OK]   nft -c -f configs/nftables/minedge.nft"
+  NFT_CMD='ip link add eth0 type dummy 2>/dev/null || true; ip link add eth1 type dummy 2>/dev/null || true; nft -c -f configs/nftables/minedge.nft'
+  if [[ "$(id -u)" -eq 0 ]]; then
+    if command -v unshare >/dev/null 2>&1; then
+      unshare -rn sh -c "${NFT_CMD}"
+    else
+      nft -c -f configs/nftables/minedge.nft
+    fi
+    echo "[OK]   nft -c -f configs/nftables/minedge.nft"
+  elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    if command -v unshare >/dev/null 2>&1; then
+      sudo -n unshare -rn sh -c "${NFT_CMD}"
+    else
+      sudo -n nft -c -f configs/nftables/minedge.nft
+    fi
+    echo "[OK]   nft -c -f configs/nftables/minedge.nft"
+  else
+    skip_or_fail "nft membutuhkan CAP_NET_ADMIN/sudo untuk validasi -c"
+  fi
 else
   skip_or_fail "nft belum terpasang"
 fi
