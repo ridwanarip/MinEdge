@@ -1,0 +1,2 @@
+Circuit ID,Circuit Name,Device ID,Device Name,Parent Node,MAC,IPv4,IPv6,Download Min Mbps,Upload Min Mbps,Download Max Mbps,Upload Max Mbps,Comment,ext1,ext2,SQM Override
+CUST-0001,Pelanggan Contoh,DEV-0001,ONT-Rumah,Site-Utama,02:00:00:00:00:01,100.64.0.10/32,2001:db8:1000:1::/56,10,5,50,25,Contoh CGNAT RFC 6598 + IPv6 PD,,,cake

@@ -81,6 +81,27 @@ python3 adapters/validator/check_frr_policy.py configs/frr/minedge-01.conf
 python3 -m unittest tests/test_steps_3_4_5.py -v
 ```
 
+## Langkah 6 — QoS Skala Besar (`LibreQoS`) & Audit Konflik
+
+- `configs/libreqos/lqos.conf` & `ShapedDevices.csv.example` — Template **LibreQoS v1.5+** (16 kolom dengan `SQM Override`) untuk >500 pelanggan.
+- `scripts/audit-qos.sh` — Auditor konflik *double shaping* (`LibreQoS` vs `CAKE` vs `[shaper]` `Accel-PPP`) dan bypass `flowtable`.
+
+## Langkah 7 — VPN, Hotspot & High Availability
+
+- `configs/wireguard/wg0.conf` & `configs/swanctl/minedge-ikev2.conf` — Template WireGuard kernel-space & **strongSwan `swanctl.conf`** AEAD (`aes256gcm16-prfsha384-x25519`).
+- `configs/opennds/opennds.conf` — Captive portal RFC 8952 di `br-lan.300` terhubung ke `FreeRADIUS`.
+- `configs/ha/keepalived.conf`, `conntrackd.conf` & `minedge-ha-notify.sh` — HA aktif-pasif VRRP + BFD + replikasi FTFW pada link fisik khusus `eth3`.
+
+## Langkah 8 — Management Plane & `commit-confirm`
+
+- `adapters/mgmt/transaction.py` — Engine transaksi *two-phase commit* dan *auto-rollback* `commit-confirm` dengan gerbang validasi kontrak & kebijakan FRR.
+- `tests/test_steps_6_7_8.py` — Suite `unittest` (9 kasus uji).
+
+```bash
+./scripts/audit-qos.sh
+python3 -m unittest tests/test_steps_6_7_8.py -v
+```
+
 ## Menjalankan Uji Lab (di mesin dengan Docker & Containerlab)
 
 ```bash

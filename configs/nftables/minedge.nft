@@ -82,6 +82,11 @@ table inet minedge {
         iifname $WAN_IF udp dport { 3784, 3785, 4784 } accept
         iifname { $WAN_IF, $CORE_IF } ip protocol ospf accept
         iifname $HA_IF ip protocol vrrp accept
+        iifname $HA_IF udp dport { 3780, 3784, 3785, 4784 } accept
+
+        # VPN standar industri pada WAN (WireGuard & strongSwan IKEv2/ESP)
+        iifname $WAN_IF udp dport { 500, 4500, 51820 } accept
+        iifname $WAN_IF ip protocol esp accept
 
         # RFC 5176 CoA / Disconnect (UDP 3799) — fail-closed ke server RADIUS/billing
         ip saddr @coa_allowlist_v4 udp dport 3799 accept
@@ -90,11 +95,12 @@ table inet minedge {
         # Layanan manajemen: hanya dari VLAN manajemen & allowlist
         iifname $MGMT_IF ip saddr @mgmt_allowlist_v4 tcp dport { 22, 443, 830, 9339 } accept
 
-        # Layanan DNS/DHCPv4/DHCPv6-PD/NTP dari segmen internal & pelanggan BNG (sesuai Kea, Unbound, Chrony, Accel-PPP)
+        # Layanan DNS/DHCPv4/DHCPv6-PD/NTP/openNDS dari segmen internal & pelanggan BNG
         iifname { $MGMT_IF, $HOTSPOT_IF, $BNG_IF, "ppp*", "ipoe*" } udp dport { 53, 123 } accept
         iifname { $MGMT_IF, $HOTSPOT_IF, $BNG_IF, "ppp*", "ipoe*" } tcp dport 53 accept
         iifname { $MGMT_IF, $HOTSPOT_IF, $BNG_IF } udp dport { 67, 68 } accept
         iifname { $MGMT_IF, $BNG_IF, "ppp*", "ipoe*" } udp dport 547 accept
+        iifname $HOTSPOT_IF tcp dport 2050 accept
     }
 
     chain forward {
