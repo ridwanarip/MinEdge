@@ -38,7 +38,8 @@ jobs:
             kea-dhcp6-server \
             unbound \
             dns-root-data \
-            keepalived
+            keepalived \
+            libyang-tools
 
       - name: Prepare validation directories and report tool versions
         run: |
@@ -54,6 +55,7 @@ jobs:
           rustc --version
           cargo --version
           nft --version
+          yanglint --version | head -n 1
           kea-dhcp4 -V | head -n 1
           kea-dhcp6 -V | head -n 1
           unbound -V | head -n 1
@@ -66,11 +68,66 @@ jobs:
       - name: Run unified minedge checks (strict)
         run: bash ./scripts/run-all-checks.sh --strict
 
-      - name: Run Rust CLI smoke checks
-        working-directory: adapters/rust/minedge-agent
+      - name: Run Rust CLI, render & .deb packaging smoke checks
         run: |
-          cargo run -- validate-defaults
-          cargo run -- validate-contract --yaml ../../../configs/ipam/plan.yaml
-          cargo run -- audit-frr ../../../configs/frr/minedge-01.conf
-          cargo run -- calc-usage 500 3 2048 1
-          cargo run -- build-coa --user budi@minedge --session-id sess-001 --framed-ip 100.64.0.25 --nas-ip 10.255.0.1
+          MANIFEST="adapters/rust/minedge-agent/Cargo.toml"
+          cargo run --manifest-path "${MANIFEST}" -- validate-defaults
+          cargo run --manifest-path "${MANIFEST}" -- validate-contract --yaml configs/ipam/plan.yaml
+          cargo run --manifest-path "${MANIFEST}" -- audit-frr configs/frr/minedge-01.conf
+          cargo run --manifest-path "${MANIFEST}" -- calc-usage 500 3 2048 1
+          cargo run --manifest-path "${MANIFEST}" -- build-coa --user budi@minedge --session-id sess-001 --framed-ip 100.64.0.25 --nas-ip 10.255.0.1
+          rm -rf /tmp/minedge-rendered /tmp/minedge-ci-tx.json /tmp/minedge-deb
+          cargo run --manifest-path "${MANIFEST}" -- render --yaml configs/ipam/plan.yaml --target all --out-dir /tmp/minedge-rendered
+          bash -n /tmp/minedge-rendered/apply-cake.sh
+          YANG_DIR="$(find /usr /opt -name 'ietf-inet-types.yang' 2>/dev/null | head -n 1 | xargs -r dirname)"
+          if [ -n "${YANG_DIR}" ]; then
+            yanglint --strict -t config -p "${YANG_DIR}" yang-models/minedge-services.yang /tmp/minedge-rendered/minedge-services.instance.json
+          fi
+          cargo run --manifest-path "${MANIFEST}" -- commit-dry-run --yaml configs/ipam/plan.yaml --frr configs/frr/minedge-01.conf --state /tmp/minedge-ci-tx.json --operator github-ci
+          cargo run --manifest-path "${MANIFEST}" -- audit-log --state /tmp/minedge-ci-tx.json
+          bash ./packaging/deb/build-minedge-agent-deb.sh --out-dir /tmp/minedge-deb
+          ls -lh /tmp/minedge-deb/minedge-agent_*.deb
+
+  bgp-bfd-lab:
+    runs-on: ubuntu-latest
+    needs: validate
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install pytest
+        run: python3 -m pip install --upgrade pip pytest
+
+      - name: Install Containerlab
+        run: bash -c "$(curl -sL https://get.containerlab.dev)"
+
+      - name: Deploy BGP + BFD lab
+        run: sudo containerlab deploy -t topologies/lab-bgp-bfd.clab.yml --reconfigure
+
+      - name: Wait for BGP Established and BFD Up
+        run: |
+          for i in $(seq 1 30); do
+            if sudo docker exec clab-minedge-lab-minedge-01 vtysh -c "show bgp ipv4 unicast summary json" | grep -Eq '"state"[[:space:]]*:[[:space:]]*"Established"' \
+               && sudo docker exec clab-minedge-lab-minedge-01 vtysh -c "show bfd peers json" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"up"'; then
+              echo "BGP Established & BFD Up (attempt ${i})"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Timeout menunggu BGP/BFD konvergen" >&2
+          sudo docker exec clab-minedge-lab-minedge-01 vtysh -c "show bgp summary" || true
+          sudo docker exec clab-minedge-lab-minedge-01 vtysh -c "show bfd peers" || true
+          exit 1
+
+      - name: Run BGP + BFD pytest suite
+        run: sudo -E pytest -v tests/test_bgp_bfd.py
+
+      - name: Cleanup Containerlab topology
+        if: always()
+        run: sudo containerlab destroy -t topologies/lab-bgp-bfd.clab.yml --cleanup || true

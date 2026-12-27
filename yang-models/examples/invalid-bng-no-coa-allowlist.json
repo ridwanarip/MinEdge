@@ -1,0 +1,19 @@
+{
+  "minedge-services:minedge-services": {
+    "fastpath": {
+      "flowtable-enabled": false
+    },
+    "qos": {
+      "engine": "cake"
+    },
+    "bng": {
+      "enabled": true,
+      "radius": {
+        "server-ip": [
+          "10.250.0.50"
+        ],
+        "coa-enabled": true
+      }
+    }
+  }
+}

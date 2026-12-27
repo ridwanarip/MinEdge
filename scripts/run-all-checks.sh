@@ -30,9 +30,11 @@ bash -n \
   scripts/apply-cake.sh \
   scripts/audit-qos.sh \
   scripts/audit-hardening.sh \
+  scripts/audit-swanctl.sh \
   configs/ha/minedge-ha-notify.sh \
   image-builder/build-image.sh \
   image-builder/test-qemu-ab.sh \
+  packaging/deb/build-minedge-agent-deb.sh \
   scripts/run-all-checks.sh
 echo "[OK]   Semua skrip shell lolos bash -n"
 
@@ -45,11 +47,13 @@ else
 fi
 bash ./scripts/audit-qos.sh
 bash ./scripts/audit-hardening.sh
+bash ./scripts/audit-swanctl.sh
 
-echo "=== 3. Dry-Run Build Kernel 7.3 LTS & Image A/B ==="
+echo "=== 3. Dry-Run Build Kernel 7.3 LTS, Image A/B & Paket .deb ==="
 bash ./kernel/build-kernel.sh --source-dir /tmp/linux-7.3 --dry-run
 bash ./image-builder/build-image.sh --dry-run
 bash ./image-builder/test-qemu-ab.sh --image /tmp/minedge.raw --dry-run
+bash ./packaging/deb/build-minedge-agent-deb.sh --dry-run
 
 echo "=== 4. Test Suite (Rust Adapters + Python Config Checks) ==="
 if command -v cargo >/dev/null 2>&1; then
@@ -130,6 +134,71 @@ if command -v pyang >/dev/null 2>&1; then
   echo "[OK]   pyang --strict yang-models/minedge-services.yang"
 else
   skip_or_fail "pyang belum terpasang"
+fi
+
+run_yanglint_checks() {
+  local yang_dir=""
+  for cand in \
+    /usr/share/yang/modules/ietf \
+    /usr/share/yang/modules/libyang \
+    /usr/share/yang; do
+    if [[ -f "${cand}/ietf-inet-types.yang" ]]; then
+      yang_dir="${cand}"
+      break
+    fi
+  done
+  if [[ -z "${yang_dir}" ]] && command -v python3 >/dev/null 2>&1; then
+    yang_dir="$(python3 -c '
+import os, glob
+try:
+    import pyang
+    base = os.path.dirname(pyang.__file__)
+    for root in (os.path.join(base, "modules", "ietf"), os.path.join(os.path.dirname(base), "share", "yang", "modules", "ietf")):
+        if os.path.isfile(os.path.join(root, "ietf-inet-types.yang")):
+            print(root)
+            break
+except Exception:
+    pass
+' 2>/dev/null || true)"
+  fi
+  if [[ -z "${yang_dir}" ]]; then
+    local found_inet
+    found_inet="$(find /usr /opt -name 'ietf-inet-types.yang' 2>/dev/null | head -n 1 || true)"
+    if [[ -n "${found_inet}" ]]; then
+      yang_dir="$(dirname "${found_inet}")"
+    fi
+  fi
+  if [[ -z "${yang_dir}" ]]; then
+    skip_or_fail "ietf-inet-types.yang tidak ditemukan untuk yanglint"
+    return 0
+  fi
+
+  local out=""
+  if out="$(yanglint --strict -t config -p "${yang_dir}" yang-models/minedge-services.yang yang-models/examples/valid-profil-1.json 2>&1)"; then
+    echo "[OK]   yanglint valid: yang-models/examples/valid-profil-1.json"
+  else
+    echo "[FAIL] yanglint menolak instance valid:" >&2
+    [[ -n "${out}" ]] && echo "${out}" >&2
+    return 1
+  fi
+
+  for bad in \
+    yang-models/examples/invalid-libreqos-flowtable.json \
+    yang-models/examples/invalid-bng-no-coa-allowlist.json; do
+    if yanglint --strict -t config -p "${yang_dir}" yang-models/minedge-services.yang "${bad}" >/dev/null 2>&1; then
+      echo "[FAIL] yanglint seharusnya menolak instance invalid: ${bad}" >&2
+      return 1
+    else
+      echo "[OK]   yanglint menolak instance invalid: ${bad}"
+    fi
+  done
+  return 0
+}
+
+if command -v yanglint >/dev/null 2>&1; then
+  run_yanglint_checks || exit 1
+else
+  skip_or_fail "yanglint belum terpasang"
 fi
 
 run_kea_check() {

@@ -38,6 +38,39 @@ class TestLangkah9TelemetryHardening(unittest.TestCase):
         ):
             self.assertIn(opt, cfg)
 
+    def test_minedge_agent_service_hardening(self):
+        cfg = read_text("configs/systemd/minedge-agent.service")
+        for opt in (
+            "DynamicUser=true",
+            "StateDirectory=minedge-agent",
+            "NoNewPrivileges=true",
+            "ProtectSystem=strict",
+            "PrivateDevices=true",
+            "MemoryDenyWriteExecute=true",
+            "CapabilityBoundingSet=",
+            "SystemCallFilter=@system-service",
+        ):
+            self.assertIn(opt, cfg)
+
+    def test_yang_instance_examples_are_valid_json(self):
+        import json
+
+        valid = json.loads(read_text("yang-models/examples/valid-profil-1.json"))
+        root = valid["minedge-services:minedge-services"]
+        self.assertFalse(root["fastpath"]["flowtable-enabled"])
+        self.assertEqual(root["qos"]["engine"], "cake")
+        self.assertEqual(root["bng"]["cgnat-pool"], "100.64.0.0/16")
+
+        bad_qos = json.loads(read_text("yang-models/examples/invalid-libreqos-flowtable.json"))
+        bad_root = bad_qos["minedge-services:minedge-services"]
+        self.assertTrue(bad_root["fastpath"]["flowtable-enabled"])
+        self.assertEqual(bad_root["qos"]["engine"], "libreqos")
+
+        bad_coa = json.loads(read_text("yang-models/examples/invalid-bng-no-coa-allowlist.json"))
+        bad_bng = bad_coa["minedge-services:minedge-services"]["bng"]
+        self.assertTrue(bad_bng["enabled"])
+        self.assertNotIn("coa-allowlist", bad_bng["radius"])
+
 
 class TestLangkah10ImmutableImage(unittest.TestCase):
     def test_mkosi_uses_trixie_uki_and_package_directories(self):

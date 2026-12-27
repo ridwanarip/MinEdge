@@ -1,0 +1,39 @@
+{
+  "minedge-services:minedge-services": {
+    "fastpath": {
+      "flowtable-enabled": false
+    },
+    "qos": {
+      "engine": "cake",
+      "default-rtt-ms": 20
+    },
+    "bng": {
+      "enabled": false,
+      "access-vlan": 200,
+      "cgnat-pool": "100.64.0.0/16",
+      "ipv6-pd-block": "2001:db8:1000::/40",
+      "ipv6-pd-size": 56,
+      "radius": {
+        "server-ip": [
+          "10.250.0.50",
+          "10.250.0.51"
+        ],
+        "acct-interim-interval": 300,
+        "coa-enabled": true,
+        "coa-udp-port": 3799,
+        "coa-allowlist": [
+          "10.250.0.50/32",
+          "10.250.0.51/32"
+        ]
+      }
+    },
+    "dhcp": {
+      "enabled": true,
+      "ddns-sync": true
+    },
+    "hotspot": {
+      "enabled": false,
+      "interface": "br-lan.300"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "minedge-services:minedge-services": {
+    "fastpath": {
+      "flowtable-enabled": true,
+      "bypass-devices": [
+        "eth0",
+        "eth1"
+      ]
+    },
+    "qos": {
+      "engine": "libreqos",
+      "default-rtt-ms": 20
+    }
+  }
+}
