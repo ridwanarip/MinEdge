@@ -135,22 +135,73 @@ fi
 run_kea_check() {
   local bin="$1"
   local conf="$2"
+  local abs_conf="$conf"
+  if command -v realpath >/dev/null 2>&1; then
+    abs_conf="$(realpath "${conf}")"
+  elif [[ "${conf}" != /* ]]; then
+    abs_conf="${PWD}/${conf}"
+  fi
+
   local prefix=()
-  if [[ "$(id -u)" -ne 0 ]] && [[ ! -r /run/kea ]] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+  if [[ "$(id -u)" -ne 0 ]] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
     prefix=(sudo -n)
   fi
 
   local out=""
   local rc=0
-  if out="$("${prefix[@]}" "${bin}" -t "${conf}" 2>&1)"; then
+  if out="$("${prefix[@]}" "${bin}" -t "${abs_conf}" 2>&1)"; then
     echo "[OK]   ${bin} -t ${conf}"
     return 0
   else
     rc=$?
-    echo "[FAIL] ${bin} -t ${conf} gagal (rc=${rc}, $("${bin}" -V 2>/dev/null | head -n 1 || echo "${bin} version unknown")):" >&2
-    [[ -n "${out}" ]] && echo "${out}" >&2
-    return "${rc}"
   fi
+
+  # Ubuntu's AppArmor profile for kea-dhcp4/kea-dhcp6 restricts config reads to /etc/kea/**.
+  if [[ "${out}" == *"Unable to open file"* ]] && [[ -d /etc/kea ]] && { [[ "$(id -u)" -eq 0 ]] || [[ ${#prefix[@]} -gt 0 ]]; }; then
+    local staged="/etc/kea/.minedge-ci-$$-$(basename "${conf}")"
+    local kea_user=""
+    if id _kea >/dev/null 2>&1; then
+      kea_user="_kea"
+    fi
+
+    if [[ -n "${kea_user}" ]]; then
+      if "${prefix[@]}" install -o "${kea_user}" -g "${kea_user}" -m 0640 "${abs_conf}" "${staged}" 2>/dev/null; then
+        local run_as=()
+        if command -v sudo >/dev/null 2>&1 && sudo -n -u "${kea_user}" true 2>/dev/null; then
+          run_as=(sudo -n -u "${kea_user}")
+        elif [[ "$(id -u)" -eq 0 ]] && command -v runuser >/dev/null 2>&1; then
+          run_as=(runuser -u "${kea_user}" --)
+        fi
+        if [[ ${#run_as[@]} -gt 0 ]]; then
+          if out="$("${run_as[@]}" "${bin}" -t "${staged}" 2>&1)"; then
+            "${prefix[@]}" rm -f "${staged}" 2>/dev/null || true
+            echo "[OK]   ${bin} -t ${conf} (staged in /etc/kea as ${kea_user})"
+            return 0
+          else
+            rc=$?
+          fi
+        fi
+      fi
+    fi
+
+    # Fallback: stage readable by root inside /etc/kea if _kea context wasn't permitted.
+    if [[ "${out}" == *"Unable to open file"* ]] || [[ "${out}" == *"Permission denied"* ]]; then
+      if "${prefix[@]}" install -o root -g root -m 0644 "${abs_conf}" "${staged}" 2>/dev/null; then
+        if out="$("${prefix[@]}" "${bin}" -t "${staged}" 2>&1)"; then
+          "${prefix[@]}" rm -f "${staged}" 2>/dev/null || true
+          echo "[OK]   ${bin} -t ${conf} (staged in /etc/kea)"
+          return 0
+        else
+          rc=$?
+        fi
+      fi
+    fi
+    "${prefix[@]}" rm -f "${staged}" 2>/dev/null || true
+  fi
+
+  echo "[FAIL] ${bin} -t ${conf} gagal (rc=${rc}, $("${bin}" -V 2>/dev/null | head -n 1 || echo "${bin} version unknown")):" >&2
+  [[ -n "${out}" ]] && echo "${out}" >&2
+  return "${rc}"
 }
 
 if command -v kea-dhcp4 >/dev/null 2>&1; then

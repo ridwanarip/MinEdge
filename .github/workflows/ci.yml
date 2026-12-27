@@ -43,10 +43,14 @@ jobs:
       - name: Prepare validation directories and report tool versions
         run: |
           sudo mkdir -p /run/kea /var/lib/kea
+          if id _kea >/dev/null 2>&1; then
+            sudo chown _kea:_kea /run/kea /var/lib/kea
+          fi
           sudo chmod 0750 /run/kea
           if [ ! -f /var/lib/unbound/root.key ] && [ -f /usr/share/dns/root.key ]; then
             sudo install -D -m 0644 /usr/share/dns/root.key /var/lib/unbound/root.key
           fi
+          sudo install -D -o root -g root -m 0755 configs/ha/minedge-ha-notify.sh /usr/local/sbin/minedge-ha-notify.sh
           rustc --version
           cargo --version
           nft --version
