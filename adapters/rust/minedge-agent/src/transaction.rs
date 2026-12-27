@@ -20,6 +20,7 @@ pub enum CommitStatus {
     Committed,
     AwaitingConfirm,
     Rejected,
+    Conflict,
     RolledBack,
     Confirmed,
 }
@@ -42,12 +43,22 @@ pub struct AuditEntry {
     pub ts: f64,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingInfo {
+    pub tx_id: String,
+    pub operator: String,
+    pub deadline_ts: f64,
+    pub remaining_sec: f64,
+    pub persist_id: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 struct PendingTx {
     tx_id: String,
     operator: String,
     previous: MinedgeConfig,
     deadline: f64,
+    persist_id: Option<String>,
 }
 
 /// Menulis file atomik (temp mode 0600 + fchmod 0600 + sync_all + rename).
@@ -217,6 +228,10 @@ impl TransactionManager {
                         .get("deadline")
                         .and_then(JsonValue::as_f64)
                         .ok_or_else(|| "pending_tx.deadline tidak valid.".to_string())?,
+                    persist_id: p
+                        .get("persist_id")
+                        .and_then(JsonValue::as_str)
+                        .map(ToString::to_string),
                 })
             }
             Some(JsonValue::Null) | None => None,
@@ -246,6 +261,13 @@ impl TransactionManager {
                 m.insert("operator".to_string(), JsonValue::Str(p.operator.clone()));
                 m.insert("previous".to_string(), config_to_json(&p.previous));
                 m.insert("deadline".to_string(), JsonValue::Number(p.deadline));
+                m.insert(
+                    "persist_id".to_string(),
+                    match &p.persist_id {
+                        Some(id) => JsonValue::Str(id.clone()),
+                        None => JsonValue::Null,
+                    },
+                );
                 JsonValue::Object(m)
             }
             None => JsonValue::Null,
@@ -265,6 +287,17 @@ impl TransactionManager {
 
     pub fn has_pending_confirm(&self) -> bool {
         self.pending_tx.is_some()
+    }
+
+    pub fn pending_info(&self) -> Option<PendingInfo> {
+        let now = (self.clock)();
+        self.pending_tx.as_ref().map(|p| PendingInfo {
+            tx_id: p.tx_id.clone(),
+            operator: p.operator.clone(),
+            deadline_ts: p.deadline,
+            remaining_sec: (p.deadline - now).max(0.0),
+            persist_id: p.persist_id.clone(),
+        })
     }
 
     fn record(&mut self, tx_id: &str, operator: &str, action: &str, detail: &str) {
@@ -305,6 +338,25 @@ impl TransactionManager {
         confirm_timeout_sec: Option<u64>,
         allow_profil_2: bool,
     ) -> CommitResult {
+        self.commit_with_persist(
+            candidate,
+            operator,
+            frr_config_text,
+            confirm_timeout_sec,
+            None,
+            allow_profil_2,
+        )
+    }
+
+    pub fn commit_with_persist(
+        &mut self,
+        candidate: MinedgeConfig,
+        operator: &str,
+        frr_config_text: Option<&str>,
+        confirm_timeout_sec: Option<u64>,
+        persist_id: Option<&str>,
+        allow_profil_2: bool,
+    ) -> CommitResult {
         let seq = TX_COUNTER.fetch_add(1, Ordering::Relaxed);
         let tx_id = format!("tx-{seq:06}");
 
@@ -314,9 +366,12 @@ impl TransactionManager {
             return CommitResult {
                 ok: false,
                 tx_id,
-                status: CommitStatus::Rejected,
-                errors: vec!["Masih ada transaksi commit-confirm yang belum dikonfirmasi.".to_string()],
-                deadline_ts: None,
+                status: CommitStatus::Conflict,
+                errors: vec![
+                    "Masih ada transaksi commit-confirm yang belum dikonfirmasi (RFC 8040 409 Conflict)."
+                        .to_string(),
+                ],
+                deadline_ts: self.pending_tx.as_ref().map(|p| p.deadline),
             };
         }
 
@@ -357,13 +412,21 @@ impl TransactionManager {
 
         if let Some(timeout) = confirm_timeout_sec.filter(|&t| t > 0) {
             let deadline = (self.clock)() + timeout as f64;
+            let normalized_persist = persist_id
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
             self.pending_tx = Some(PendingTx {
                 tx_id: tx_id.clone(),
                 operator: operator.to_string(),
                 previous,
                 deadline,
+                persist_id: normalized_persist.clone(),
             });
-            let detail = format!("timeout={timeout}s");
+            let detail = match normalized_persist {
+                Some(pid) => format!("timeout={timeout}s persist-id={pid}"),
+                None => format!("timeout={timeout}s"),
+            };
             self.record(&tx_id, operator, "awaiting_confirm", &detail);
             let _ = self.save_state();
             return CommitResult {
@@ -387,6 +450,37 @@ impl TransactionManager {
     }
 
     pub fn confirm(&mut self, operator: &str) -> CommitResult {
+        self.confirm_with_persist(operator, None)
+    }
+
+    pub fn confirm_with_persist(&mut self, operator: &str, persist_id: Option<&str>) -> CommitResult {
+        let Some(ref active) = self.pending_tx else {
+            return CommitResult {
+                ok: false,
+                tx_id: "none".to_string(),
+                status: CommitStatus::Rejected,
+                errors: vec!["Tidak ada transaksi commit-confirm yang menunggu konfirmasi.".to_string()],
+                deadline_ts: None,
+            };
+        };
+
+        if let Some(required) = active.persist_id.as_deref() {
+            let provided = persist_id.map(str::trim).unwrap_or("");
+            if provided != required {
+                let tx_id = active.tx_id.clone();
+                let deadline = active.deadline;
+                self.record(&tx_id, operator, "rejected", "persist-id konfirmasi tidak cocok");
+                let _ = self.save_state();
+                return CommitResult {
+                    ok: false,
+                    tx_id,
+                    status: CommitStatus::Conflict,
+                    errors: vec!["persist-id tidak cocok dengan transaksi commit-confirm aktif.".to_string()],
+                    deadline_ts: Some(deadline),
+                };
+            }
+        }
+
         let Some(pending) = self.pending_tx.take() else {
             return CommitResult {
                 ok: false,
@@ -402,6 +496,56 @@ impl TransactionManager {
             ok: true,
             tx_id: pending.tx_id,
             status: CommitStatus::Confirmed,
+            errors: Vec::new(),
+            deadline_ts: None,
+        }
+    }
+
+    pub fn cancel_commit(&mut self, operator: &str, persist_id: Option<&str>) -> CommitResult {
+        let Some(ref active) = self.pending_tx else {
+            return CommitResult {
+                ok: false,
+                tx_id: "none".to_string(),
+                status: CommitStatus::Rejected,
+                errors: vec!["Tidak ada transaksi commit-confirm yang dapat dibatalkan.".to_string()],
+                deadline_ts: None,
+            };
+        };
+
+        if let Some(required) = active.persist_id.as_deref() {
+            let provided = persist_id.map(str::trim).unwrap_or("");
+            if provided != required {
+                let tx_id = active.tx_id.clone();
+                let deadline = active.deadline;
+                self.record(&tx_id, operator, "rejected", "persist-id cancel-commit tidak cocok");
+                let _ = self.save_state();
+                return CommitResult {
+                    ok: false,
+                    tx_id,
+                    status: CommitStatus::Conflict,
+                    errors: vec!["persist-id tidak cocok untuk cancel-commit.".to_string()],
+                    deadline_ts: Some(deadline),
+                };
+            }
+        }
+
+        let Some(pending) = self.pending_tx.take() else {
+            return CommitResult {
+                ok: false,
+                tx_id: "none".to_string(),
+                status: CommitStatus::Rejected,
+                errors: vec!["Tidak ada transaksi commit-confirm yang dapat dibatalkan.".to_string()],
+                deadline_ts: None,
+            };
+        };
+        let _ = self.apply_all(&pending.previous, None);
+        self.running = pending.previous;
+        self.record(&pending.tx_id, operator, "rolled_back", "dibatalkan via cancel-commit");
+        let _ = self.save_state();
+        CommitResult {
+            ok: true,
+            tx_id: pending.tx_id,
+            status: CommitStatus::RolledBack,
             errors: Vec::new(),
             deadline_ts: None,
         }
@@ -590,7 +734,48 @@ mod tests {
         );
         let second = txm.commit(cand, "admin", None, None, false);
         assert!(!second.ok);
-        assert_eq!(second.status, CommitStatus::Rejected);
+        assert_eq!(second.status, CommitStatus::Conflict);
+    }
+
+    #[test]
+    fn persist_id_guards_confirm_and_cancel_commit() {
+        let applied = Rc::new(RefCell::new(Vec::new()));
+        let applied_ref = Rc::clone(&applied);
+        let mut txm = TransactionManager::new(
+            MinedgeConfig::baseline_profil_1(),
+            vec![(
+                "accel".to_string(),
+                Box::new(move |cfg| {
+                    applied_ref.borrow_mut().push(cfg.acct_interim_interval_sec);
+                    Ok(())
+                }),
+            )],
+            None,
+            None,
+        )
+        .unwrap();
+
+        let mut cand = MinedgeConfig::baseline_profil_1();
+        cand.acct_interim_interval_sec = 600;
+        let res = txm.commit_with_persist(cand, "netops", None, Some(120), Some("chg-42"), false);
+        assert_eq!(res.status, CommitStatus::AwaitingConfirm);
+
+        let bad_confirm = txm.confirm_with_persist("netops", Some("wrong"));
+        assert!(!bad_confirm.ok);
+        assert_eq!(bad_confirm.status, CommitStatus::Conflict);
+        assert!(txm.has_pending_confirm());
+
+        let bad_cancel = txm.cancel_commit("netops", None);
+        assert!(!bad_cancel.ok);
+        assert_eq!(bad_cancel.status, CommitStatus::Conflict);
+        assert!(txm.has_pending_confirm());
+
+        let cancelled = txm.cancel_commit("netops", Some("chg-42"));
+        assert!(cancelled.ok);
+        assert_eq!(cancelled.status, CommitStatus::RolledBack);
+        assert!(!txm.has_pending_confirm());
+        assert_eq!(txm.running().acct_interim_interval_sec, 300);
+        assert_eq!(*applied.borrow(), vec![600, 300]);
     }
 
     #[test]

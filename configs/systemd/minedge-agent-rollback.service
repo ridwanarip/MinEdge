@@ -1,0 +1,29 @@
+[Unit]
+Description=minedge commit-confirm auto-rollback watchdog
+Documentation=file:///usr/share/doc/minedge-agent/README.md
+After=local-fs.target
+
+[Service]
+Type=oneshot
+DynamicUser=true
+StateDirectory=minedge-agent
+ExecStart=/usr/bin/minedge-agent check-rollback --state /var/lib/minedge-agent/tx_state.json
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+UMask=0077

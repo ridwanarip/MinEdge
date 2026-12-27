@@ -12,7 +12,8 @@ use minedge_agent::json::{to_json_string, JsonValue};
 use minedge_agent::render::{
     render_bundle, render_cake_script, render_kea_dhcp4, render_nftables, render_yang_instance_json,
 };
-use minedge_agent::transaction::TransactionManager;
+use minedge_agent::restconf::serve as serve_restconf;
+use minedge_agent::transaction::{ApplyHook, CommitResult, CommitStatus, TransactionManager};
 
 fn print_validation_json(errors: &[String]) {
     let mut root = BTreeMap::new();
@@ -38,6 +39,17 @@ fn print_usage() {
     );
     eprintln!(
         "  minedge-agent commit-dry-run --json|--yaml <file> [--frr <file.conf>] [--state <tx.json>] [--operator <name>] [--allow-profil-2]"
+    );
+    eprintln!(
+        "  minedge-agent commit-confirm --json|--yaml <file> [--timeout <sec>] [--persist-id <id>] [--frr <file.conf>] [--state <tx.json>] [--operator <name>] [--allow-profil-2]"
+    );
+    eprintln!("  minedge-agent confirm --state <tx.json> [--persist-id <id>] [--operator <name>]");
+    eprintln!(
+        "  minedge-agent cancel-commit --state <tx.json> [--persist-id <id>] [--operator <name>]"
+    );
+    eprintln!("  minedge-agent check-rollback --state <tx.json>");
+    eprintln!(
+        "  minedge-agent serve [--bind 127.0.0.1:8080] [--state <tx.json>] [--render-dir <dir>] [--token-env <ENV>] [--allow-profil-2]"
     );
     eprintln!("  minedge-agent audit-log --state <tx.json>");
 }
@@ -305,6 +317,10 @@ fn run_commit_dry_run(args: &[String]) -> ExitCode {
     };
 
     let res = txm.commit(cfg, operator, frr_text.as_deref(), None, allow_profil_2);
+    print_commit_result(res)
+}
+
+fn print_commit_result(res: CommitResult) -> ExitCode {
     let mut root = BTreeMap::new();
     root.insert("ok".to_string(), JsonValue::Bool(res.ok));
     root.insert("tx_id".to_string(), JsonValue::Str(res.tx_id));
@@ -316,11 +332,298 @@ fn run_commit_dry_run(args: &[String]) -> ExitCode {
         "errors".to_string(),
         JsonValue::Array(res.errors.into_iter().map(JsonValue::Str).collect()),
     );
+    if let Some(deadline) = res.deadline_ts {
+        root.insert("deadline_ts".to_string(), JsonValue::Number(deadline));
+    }
     println!("{}", to_json_string(&JsonValue::Object(root)));
     if res.ok {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+fn build_render_hooks(allow_profil_2: bool, render_dir: Option<PathBuf>) -> Vec<(String, ApplyHook)> {
+    let mut hooks: Vec<(String, ApplyHook)> = vec![
+        (
+            "nftables-render".to_string(),
+            Box::new(move |c| render_nftables(c, allow_profil_2).map(|_| ())),
+        ),
+        (
+            "kea4-render".to_string(),
+            Box::new(move |c| render_kea_dhcp4(c, allow_profil_2).map(|_| ())),
+        ),
+        (
+            "yang-json-render".to_string(),
+            Box::new(move |c| render_yang_instance_json(c, allow_profil_2).map(|_| ())),
+        ),
+    ];
+    if let Some(dir) = render_dir {
+        hooks.push((
+            "bundle-write".to_string(),
+            Box::new(move |c| render_bundle(c, &dir, allow_profil_2).map(|_| ())),
+        ));
+    }
+    hooks
+}
+
+fn run_commit_confirm(args: &[String]) -> ExitCode {
+    let mut json_path: Option<&str> = None;
+    let mut yaml_path: Option<&str> = None;
+    let mut frr_path: Option<&str> = None;
+    let mut state_path: Option<&str> = None;
+    let mut persist_id: Option<&str> = None;
+    let mut timeout_sec: u64 = 300;
+    let mut operator = "cli-operator";
+    let mut allow_profil_2 = false;
+    let mut idx = 0;
+    while idx < args.len() {
+        match args[idx].as_str() {
+            "--json" if idx + 1 < args.len() => {
+                json_path = Some(&args[idx + 1]);
+                idx += 2;
+            }
+            "--yaml" if idx + 1 < args.len() => {
+                yaml_path = Some(&args[idx + 1]);
+                idx += 2;
+            }
+            "--frr" if idx + 1 < args.len() => {
+                frr_path = Some(&args[idx + 1]);
+                idx += 2;
+            }
+            "--state" if idx + 1 < args.len() => {
+                state_path = Some(&args[idx + 1]);
+                idx += 2;
+            }
+            "--persist-id" if idx + 1 < args.len() => {
+                persist_id = Some(&args[idx + 1]);
+                idx += 2;
+            }
+            "--timeout" if idx + 1 < args.len() => {
+                match args[idx + 1].parse::<u64>() {
+                    Ok(v) if (1..=86_400).contains(&v) => timeout_sec = v,
+                    _ => {
+                        print_validation_json(&["--timeout harus berada di rentang 1..=86400.".to_string()]);
+                        return ExitCode::FAILURE;
+                    }
+                }
+                idx += 2;
+            }
+            "--operator" if idx + 1 < args.len() => {
+                operator = &args[idx + 1];
+                idx += 2;
+            }
+            "--allow-profil-2" => {
+                allow_profil_2 = true;
+                idx += 1;
+            }
+            _ => {
+                print_usage();
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
+    let (path, is_yaml) = match (json_path, yaml_path) {
+        (Some(p), None) => (p, false),
+        (None, Some(p)) => (p, true),
+        _ => {
+            print_usage();
+            return ExitCode::FAILURE;
+        }
+    };
+    let cfg = match load_config(path, is_yaml) {
+        Ok(c) => c,
+        Err(err) => {
+            print_validation_json(&[err]);
+            return ExitCode::FAILURE;
+        }
+    };
+    let frr_text = match frr_path {
+        Some(p) => match fs::read_to_string(p) {
+            Ok(text) => Some(text),
+            Err(err) => {
+                print_validation_json(&[format!("gagal membaca '{p}': {err}")]);
+                return ExitCode::FAILURE;
+            }
+        },
+        None => None,
+    };
+    let mut txm = match TransactionManager::new(
+        MinedgeConfig::baseline_profil_1(),
+        build_render_hooks(allow_profil_2, None),
+        None,
+        state_path.map(PathBuf::from),
+    ) {
+        Ok(m) => m,
+        Err(err) => {
+            print_validation_json(&[err]);
+            return ExitCode::FAILURE;
+        }
+    };
+    let res = txm.commit_with_persist(
+        cfg,
+        operator,
+        frr_text.as_deref(),
+        Some(timeout_sec),
+        persist_id,
+        allow_profil_2,
+    );
+    print_commit_result(res)
+}
+
+fn run_confirm_or_cancel(args: &[String], is_cancel: bool) -> ExitCode {
+    let mut state_path: Option<&str> = None;
+    let mut persist_id: Option<&str> = None;
+    let mut operator = "cli-operator";
+    let mut idx = 0;
+    while idx < args.len() {
+        match args[idx].as_str() {
+            "--state" if idx + 1 < args.len() => {
+                state_path = Some(&args[idx + 1]);
+                idx += 2;
+            }
+            "--persist-id" if idx + 1 < args.len() => {
+                persist_id = Some(&args[idx + 1]);
+                idx += 2;
+            }
+            "--operator" if idx + 1 < args.len() => {
+                operator = &args[idx + 1];
+                idx += 2;
+            }
+            _ => {
+                print_usage();
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    let Some(state) = state_path else {
+        print_usage();
+        return ExitCode::FAILURE;
+    };
+    let mut txm = match TransactionManager::new(
+        MinedgeConfig::baseline_profil_1(),
+        build_render_hooks(false, None),
+        None,
+        Some(PathBuf::from(state)),
+    ) {
+        Ok(m) => m,
+        Err(err) => {
+            print_validation_json(&[err]);
+            return ExitCode::FAILURE;
+        }
+    };
+    let res = if is_cancel {
+        txm.cancel_commit(operator, persist_id)
+    } else {
+        txm.confirm_with_persist(operator, persist_id)
+    };
+    print_commit_result(res)
+}
+
+fn run_check_rollback(args: &[String]) -> ExitCode {
+    if args.len() != 2 || args[0] != "--state" {
+        print_usage();
+        return ExitCode::FAILURE;
+    }
+    let mut txm = match TransactionManager::new(
+        MinedgeConfig::baseline_profil_1(),
+        build_render_hooks(false, None),
+        None,
+        Some(PathBuf::from(&args[1])),
+    ) {
+        Ok(m) => m,
+        Err(err) => {
+            print_validation_json(&[err]);
+            return ExitCode::FAILURE;
+        }
+    };
+    let rolled = txm.rollback_if_expired();
+    let mut root = BTreeMap::new();
+    root.insert("rolled_back".to_string(), JsonValue::Bool(rolled.is_some()));
+    root.insert(
+        "pending_confirm".to_string(),
+        JsonValue::Bool(txm.has_pending_confirm()),
+    );
+    if let Some(res) = rolled {
+        root.insert("tx_id".to_string(), JsonValue::Str(res.tx_id));
+        root.insert(
+            "status".to_string(),
+            JsonValue::Str(format!("{:?}", CommitStatus::RolledBack)),
+        );
+    }
+    println!("{}", to_json_string(&JsonValue::Object(root)));
+    ExitCode::SUCCESS
+}
+
+fn run_serve(args: &[String]) -> ExitCode {
+    let mut bind = "127.0.0.1:8080";
+    let mut state_path: Option<&str> = None;
+    let mut render_dir: Option<&str> = None;
+    let mut token_env: Option<&str> = None;
+    let mut allow_profil_2 = false;
+    let mut idx = 0;
+    while idx < args.len() {
+        match args[idx].as_str() {
+            "--bind" if idx + 1 < args.len() => {
+                bind = &args[idx + 1];
+                idx += 2;
+            }
+            "--state" if idx + 1 < args.len() => {
+                state_path = Some(&args[idx + 1]);
+                idx += 2;
+            }
+            "--render-dir" if idx + 1 < args.len() => {
+                render_dir = Some(&args[idx + 1]);
+                idx += 2;
+            }
+            "--token-env" if idx + 1 < args.len() => {
+                token_env = Some(&args[idx + 1]);
+                idx += 2;
+            }
+            "--allow-profil-2" => {
+                allow_profil_2 = true;
+                idx += 1;
+            }
+            _ => {
+                print_usage();
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
+    let token = match token_env {
+        Some(var_name) => match env::var(var_name) {
+            Ok(val) if !val.trim().is_empty() => Some(val),
+            _ => {
+                print_validation_json(&[format!(
+                    "Variabel environment token '{var_name}' kosong atau tidak diset."
+                )]);
+                return ExitCode::FAILURE;
+            }
+        },
+        None => None,
+    };
+
+    let mut txm = match TransactionManager::new(
+        MinedgeConfig::baseline_profil_1(),
+        build_render_hooks(allow_profil_2, render_dir.map(PathBuf::from)),
+        None,
+        state_path.map(PathBuf::from),
+    ) {
+        Ok(m) => m,
+        Err(err) => {
+            print_validation_json(&[err]);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    match serve_restconf(bind, &mut txm, token.as_deref(), allow_profil_2) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            print_validation_json(&[err]);
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -475,6 +778,11 @@ fn main() -> ExitCode {
         Some("build-coa") => run_build_coa(&args[1..]),
         Some("render") => run_render(&args[1..]),
         Some("commit-dry-run") => run_commit_dry_run(&args[1..]),
+        Some("commit-confirm") => run_commit_confirm(&args[1..]),
+        Some("confirm") => run_confirm_or_cancel(&args[1..], false),
+        Some("cancel-commit") => run_confirm_or_cancel(&args[1..], true),
+        Some("check-rollback") => run_check_rollback(&args[1..]),
+        Some("serve") => run_serve(&args[1..]),
         Some("audit-log") => run_audit_log(&args[1..]),
         _ => {
             print_usage();

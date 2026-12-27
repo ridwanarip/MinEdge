@@ -104,8 +104,12 @@ jobs:
           fi
           cargo run --manifest-path "${MANIFEST}" -- commit-dry-run --yaml configs/ipam/plan.yaml --frr configs/frr/minedge-01.conf --state /tmp/minedge-ci-tx.json --operator github-ci
           cargo run --manifest-path "${MANIFEST}" -- audit-log --state /tmp/minedge-ci-tx.json
+          bash ./scripts/test-restconf-live.sh
           bash ./packaging/deb/build-minedge-agent-deb.sh --out-dir /tmp/minedge-deb
           ls -lh /tmp/minedge-deb/minedge-agent_*.deb
+          if command -v node >/dev/null 2>&1; then
+            node --check preview.mjs && node --check console.mjs
+          fi
 
   bgp-bfd-lab:
     runs-on: ubuntu-latest

@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildConsolePage, loadRepoSummary } from './console.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -273,7 +274,7 @@ export function buildHtmlPage(markdown, activeDoc = DOC_MAP.get(DEFAULT_DOC)) {
     const href = doc.file === DEFAULT_DOC ? '/' : `/?doc=${encodeURIComponent(doc.file)}`;
     const isActive = doc.file === activeDoc.file;
     return `<a href="${href}" class="doc-tab${isActive ? ' active' : ''}"${isActive ? ' aria-current="page"' : ''}>${escapeHtml(doc.label)}</a>`;
-  }).join('');
+  }).join('') + `<a href="/console" class="doc-tab">Console</a>`;
 
   return `<!doctype html>
 <html lang="id">
@@ -684,7 +685,79 @@ function startServer() {
 
     if (pathname === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ status: 'ok', documents: DOCUMENTS.map((doc) => doc.file) }));
+      res.end(
+        JSON.stringify({
+          status: 'ok',
+          documents: DOCUMENTS.map((doc) => doc.file),
+          console: '/console',
+          restconf_proxy: Boolean(process.env.MINEDGE_RESTCONF_URL),
+        })
+      );
+      return;
+    }
+
+    if (pathname === '/console') {
+      const summary = loadRepoSummary(__dirname);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(buildConsolePage(summary, DOCUMENTS, DEFAULT_DOC));
+      return;
+    }
+
+    if (pathname.startsWith('/api/restconf/')) {
+      const baseUrl = process.env.MINEDGE_RESTCONF_URL;
+      if (!baseUrl) {
+        res.writeHead(503, { 'Content-Type': 'application/yang-data+json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'MINEDGE_RESTCONF_URL belum dikonfigurasi.' }));
+        return;
+      }
+      const baseOrigin = new URL(baseUrl);
+      const subPath = pathname.slice('/api/restconf'.length);
+      const targetUrl = new URL(`/restconf${subPath}`, baseOrigin);
+      if (targetUrl.origin !== baseOrigin.origin) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Path RESTCONF tidak valid.' }));
+        return;
+      }
+      const chunks = [];
+      let total = 0;
+      let tooLarge = false;
+      req.on('data', (chunk) => {
+        total += chunk.length;
+        if (total > 1024 * 1024) {
+          tooLarge = true;
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', async () => {
+        if (tooLarge) {
+          res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: 'Body request melebihi batas 1 MiB.' }));
+          return;
+        }
+        try {
+          const headers = {};
+          const token = process.env.MINEDGE_RESTCONF_TOKEN;
+          if (token) headers.Authorization = `Bearer ${token}`;
+          if (req.method !== 'GET' && req.method !== 'HEAD') {
+            headers['Content-Type'] = 'application/yang-data+json';
+          }
+          const upstream = await fetch(targetUrl, {
+            method: req.method,
+            headers,
+            body: req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks),
+          });
+          const bodyText = await upstream.text();
+          res.writeHead(upstream.status, {
+            'Content-Type': upstream.headers.get('content-type') || 'application/yang-data+json; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          res.end(bodyText);
+        } catch {
+          res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: 'Gagal menghubungi endpoint RESTCONF upstream.' }));
+        }
+      });
       return;
     }
 

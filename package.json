@@ -7,8 +7,8 @@
     "dev": "node preview.mjs",
     "start": "node preview.mjs",
     "preview": "node preview.mjs",
-    "build": "node --check preview.mjs",
-    "lint": "node --check preview.mjs",
+    "build": "node --check preview.mjs && node --check console.mjs",
+    "lint": "node --check preview.mjs && node --check console.mjs",
     "clean": "rm -rf dist"
   }
 }

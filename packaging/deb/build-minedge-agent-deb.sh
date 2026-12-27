@@ -26,7 +26,7 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   echo "[DRY-RUN] crate_dir=${CRATE_DIR}"
   echo "[DRY-RUN] out_dir=${OUT_DIR}"
   echo "[DRY-RUN] package=minedge-agent_${VERSION}_amd64.deb"
-  echo "[DRY-RUN] isi: /usr/bin/minedge-agent, /usr/lib/systemd/system/minedge-agent.service, /etc/minedge/plan.yaml"
+  echo "[DRY-RUN] isi: /usr/bin/minedge-agent, /usr/lib/systemd/system/minedge-agent.service, /usr/lib/systemd/system/minedge-agent-rollback.{service,timer}, /etc/minedge/plan.yaml"
   exit 0
 fi
 
@@ -47,6 +47,8 @@ RUSTFLAGS="${RUSTFLAGS:--C link-arg=-Wl,-z,relro,-z,now}" \
 
 install -D -m 0755 "${CRATE_DIR}/target/release/minedge-agent" "${STAGE}/usr/bin/minedge-agent"
 install -D -m 0644 "${ROOT_DIR}/configs/systemd/minedge-agent.service" "${STAGE}/usr/lib/systemd/system/minedge-agent.service"
+install -D -m 0644 "${ROOT_DIR}/configs/systemd/minedge-agent-rollback.service" "${STAGE}/usr/lib/systemd/system/minedge-agent-rollback.service"
+install -D -m 0644 "${ROOT_DIR}/configs/systemd/minedge-agent-rollback.timer" "${STAGE}/usr/lib/systemd/system/minedge-agent-rollback.timer"
 install -D -m 0644 "${ROOT_DIR}/configs/ipam/plan.yaml" "${STAGE}/etc/minedge/plan.yaml"
 install -D -m 0644 "${ROOT_DIR}/README.md" "${STAGE}/usr/share/doc/minedge-agent/README.md"
 

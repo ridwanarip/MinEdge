@@ -35,6 +35,7 @@ bash -n \
   image-builder/build-image.sh \
   image-builder/test-qemu-ab.sh \
   packaging/deb/build-minedge-agent-deb.sh \
+  scripts/test-restconf-live.sh \
   scripts/run-all-checks.sh
 echo "[OK]   Semua skrip shell lolos bash -n"
 
@@ -64,7 +65,8 @@ fi
 python3 -m unittest \
   tests/test_steps_3_4_5.py \
   tests/test_steps_6_7_8.py \
-  tests/test_steps_9_10.py -v
+  tests/test_steps_9_10.py \
+  tests/test_services_e2e.py -v
 
 echo "=== 5. Pengecekan Tool Opsional (Host Lab / CI Lengkap) ==="
 
