@@ -79,9 +79,28 @@ jobs:
           rm -rf /tmp/minedge-rendered /tmp/minedge-ci-tx.json /tmp/minedge-deb
           cargo run --manifest-path "${MANIFEST}" -- render --yaml configs/ipam/plan.yaml --target all --out-dir /tmp/minedge-rendered
           bash -n /tmp/minedge-rendered/apply-cake.sh
-          YANG_DIR="$(find /usr /opt -name 'ietf-inet-types.yang' 2>/dev/null | head -n 1 | xargs -r dirname)"
+          YANG_DIR="$(python3 -c '
+import os, sys, sysconfig, site
+roots = [sys.prefix, sys.base_prefix, sysconfig.get_path("data"), site.getuserbase(), "/usr", "/usr/local"]
+try:
+    import pyang
+    pdir = os.path.dirname(pyang.__file__)
+    roots.insert(0, pdir)
+except Exception:
+    pass
+for r in roots:
+    if not r: continue
+    for sub in ("share/yang/modules/ietf", "share/yang/modules", "modules/ietf", "ietf"):
+        cand = os.path.join(r, sub)
+        if os.path.isfile(os.path.join(cand, "ietf-inet-types.yang")):
+            print(cand)
+            raise SystemExit(0)
+' 2>/dev/null || true)"
           if [ -n "${YANG_DIR}" ]; then
-            yanglint --strict -t config -p "${YANG_DIR}" yang-models/minedge-services.yang /tmp/minedge-rendered/minedge-services.instance.json
+            timeout 15 yanglint --strict -t config -p "${YANG_DIR}" yang-models/minedge-services.yang /tmp/minedge-rendered/minedge-services.instance.json </dev/null
+          else
+            echo "[FAIL] ietf-inet-types.yang tidak ditemukan untuk yanglint" >&2
+            exit 1
           fi
           cargo run --manifest-path "${MANIFEST}" -- commit-dry-run --yaml configs/ipam/plan.yaml --frr configs/frr/minedge-01.conf --state /tmp/minedge-ci-tx.json --operator github-ci
           cargo run --manifest-path "${MANIFEST}" -- audit-log --state /tmp/minedge-ci-tx.json

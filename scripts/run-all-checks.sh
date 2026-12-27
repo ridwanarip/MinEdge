@@ -141,7 +141,8 @@ run_yanglint_checks() {
   for cand in \
     /usr/share/yang/modules/ietf \
     /usr/share/yang/modules/libyang \
-    /usr/share/yang; do
+    /usr/share/yang \
+    /usr/local/share/yang/modules/ietf; do
     if [[ -f "${cand}/ietf-inet-types.yang" ]]; then
       yang_dir="${cand}"
       break
@@ -149,24 +150,34 @@ run_yanglint_checks() {
   done
   if [[ -z "${yang_dir}" ]] && command -v python3 >/dev/null 2>&1; then
     yang_dir="$(python3 -c '
-import os, glob
+import os, sys, sysconfig, site
+roots = [
+    sys.prefix,
+    sys.base_prefix,
+    sysconfig.get_path("data"),
+    site.getuserbase(),
+]
 try:
     import pyang
-    base = os.path.dirname(pyang.__file__)
-    for root in (os.path.join(base, "modules", "ietf"), os.path.join(os.path.dirname(base), "share", "yang", "modules", "ietf")):
-        if os.path.isfile(os.path.join(root, "ietf-inet-types.yang")):
-            print(root)
-            break
+    pdir = os.path.dirname(pyang.__file__)
+    roots.extend([pdir, os.path.dirname(pdir)])
 except Exception:
     pass
+subpaths = (
+    os.path.join("share", "yang", "modules", "ietf"),
+    os.path.join("share", "yang", "modules"),
+    os.path.join("modules", "ietf"),
+    "ietf",
+)
+for r in roots:
+    if not r:
+        continue
+    for sub in subpaths:
+        cand = os.path.join(r, sub)
+        if os.path.isfile(os.path.join(cand, "ietf-inet-types.yang")):
+            print(cand)
+            raise SystemExit(0)
 ' 2>/dev/null || true)"
-  fi
-  if [[ -z "${yang_dir}" ]]; then
-    local found_inet
-    found_inet="$(find /usr /opt -name 'ietf-inet-types.yang' 2>/dev/null | head -n 1 || true)"
-    if [[ -n "${found_inet}" ]]; then
-      yang_dir="$(dirname "${found_inet}")"
-    fi
   fi
   if [[ -z "${yang_dir}" ]]; then
     skip_or_fail "ietf-inet-types.yang tidak ditemukan untuk yanglint"
@@ -174,10 +185,10 @@ except Exception:
   fi
 
   local out=""
-  if out="$(yanglint --strict -t config -p "${yang_dir}" yang-models/minedge-services.yang yang-models/examples/valid-profil-1.json 2>&1)"; then
+  if out="$(timeout 15 yanglint --strict -t config -p "${yang_dir}" yang-models/minedge-services.yang yang-models/examples/valid-profil-1.json </dev/null 2>&1)"; then
     echo "[OK]   yanglint valid: yang-models/examples/valid-profil-1.json"
   else
-    echo "[FAIL] yanglint menolak instance valid:" >&2
+    echo "[FAIL] yanglint menolak instance valid (yang_dir=${yang_dir}):" >&2
     [[ -n "${out}" ]] && echo "${out}" >&2
     return 1
   fi
@@ -185,7 +196,7 @@ except Exception:
   for bad in \
     yang-models/examples/invalid-libreqos-flowtable.json \
     yang-models/examples/invalid-bng-no-coa-allowlist.json; do
-    if yanglint --strict -t config -p "${yang_dir}" yang-models/minedge-services.yang "${bad}" >/dev/null 2>&1; then
+    if timeout 15 yanglint --strict -t config -p "${yang_dir}" yang-models/minedge-services.yang "${bad}" </dev/null >/dev/null 2>&1; then
       echo "[FAIL] yanglint seharusnya menolak instance invalid: ${bad}" >&2
       return 1
     else
