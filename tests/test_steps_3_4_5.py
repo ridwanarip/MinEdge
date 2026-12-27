@@ -70,6 +70,10 @@ class TestLangkah4CoreIpServices(unittest.TestCase):
 
     def test_unbound_prevents_open_resolver_and_enables_dnssec(self):
         cfg = read_text("configs/unbound/minedge.conf")
+        self.assertIn('chroot: ""', cfg)
+        self.assertIn("interface: 2001:db8:fa::1", cfg)
+        self.assertIn("access-control: 2001:db8:fa::/64 allow", cfg)
+        self.assertIn("access-control: 2001:db8:1000::/40 allow", cfg)
         self.assertIn("access-control: 0.0.0.0/0 refuse", cfg)
         self.assertIn("access-control: ::0/0 refuse", cfg)
         self.assertIn("qname-minimisation: yes", cfg)

@@ -47,7 +47,7 @@ class TestLangkah7VpnHaOpenNds(unittest.TestCase):
         nft = read_text("configs/nftables/minedge.nft")
         self.assertIn("interface eth3", ka)
         self.assertIn("unicast_src_ip 10.250.20.1", ka)
-        self.assertIn("MINEDGE_HA_BFD weight 50", ka)
+        self.assertIn("MINEDGE_HA_BFD weight -50", ka)
         self.assertIn("Interface eth3", ct)
         self.assertIn("Port 3780", ct)
         self.assertIn("iifname $HA_IF udp dport { 3780, 3784, 3785, 4784 } accept", nft)

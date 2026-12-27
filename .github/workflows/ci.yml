@@ -26,7 +26,27 @@ jobs:
       - name: Install system check tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends nftables
+          sudo apt-get install -y --no-install-recommends \
+            nftables \
+            iproute2 \
+            kea-dhcp4-server \
+            kea-dhcp6-server \
+            unbound \
+            dns-root-data \
+            keepalived
 
-      - name: Run unified minedge checks
-        run: bash ./scripts/run-all-checks.sh
+      - name: Prepare validation directories and report tool versions
+        run: |
+          sudo mkdir -p /run/kea /var/lib/kea
+          sudo chmod 0750 /run/kea
+          if [ ! -f /var/lib/unbound/root.key ] && [ -f /usr/share/dns/root.key ]; then
+            sudo install -D -m 0644 /usr/share/dns/root.key /var/lib/unbound/root.key
+          fi
+          nft --version
+          kea-dhcp4 -V | head -n 1
+          kea-dhcp6 -V | head -n 1
+          unbound -V | head -n 1
+          keepalived -v 2>&1 | head -n 1
+
+      - name: Run unified minedge checks (strict)
+        run: bash ./scripts/run-all-checks.sh --strict

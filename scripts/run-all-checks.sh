@@ -128,11 +128,97 @@ else
   skip_or_fail "pyang belum terpasang"
 fi
 
+run_kea_check() {
+  local bin="$1"
+  local conf="$2"
+  local prefix=()
+  if [[ "$(id -u)" -ne 0 ]] && [[ ! -r /run/kea ]] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    prefix=(sudo -n)
+  fi
+
+  local out=""
+  local rc=0
+  if out="$("${prefix[@]}" "${bin}" -t "${conf}" 2>&1)"; then
+    echo "[OK]   ${bin} -t ${conf}"
+    return 0
+  else
+    rc=$?
+    echo "[FAIL] ${bin} -t ${conf} gagal (rc=${rc}, $("${bin}" -V 2>/dev/null | head -n 1 || echo "${bin} version unknown")):" >&2
+    [[ -n "${out}" ]] && echo "${out}" >&2
+    return "${rc}"
+  fi
+}
+
 if command -v kea-dhcp4 >/dev/null 2>&1; then
-  kea-dhcp4 -t configs/kea/kea-dhcp4.conf
-  echo "[OK]   kea-dhcp4 -t configs/kea/kea-dhcp4.conf"
+  run_kea_check kea-dhcp4 configs/kea/kea-dhcp4.conf || exit 1
 else
   skip_or_fail "kea-dhcp4 belum terpasang"
+fi
+
+if command -v kea-dhcp6 >/dev/null 2>&1; then
+  run_kea_check kea-dhcp6 configs/kea/kea-dhcp6.conf || exit 1
+else
+  skip_or_fail "kea-dhcp6 belum terpasang"
+fi
+
+if command -v unbound-checkconf >/dev/null 2>&1; then
+  if out="$(unbound-checkconf configs/unbound/minedge.conf 2>&1)"; then
+    echo "[OK]   unbound-checkconf configs/unbound/minedge.conf"
+  else
+    rc=$?
+    echo "[FAIL] unbound-checkconf configs/unbound/minedge.conf gagal (rc=${rc}):" >&2
+    [[ -n "${out}" ]] && echo "${out}" >&2
+    exit "${rc}"
+  fi
+else
+  skip_or_fail "unbound-checkconf belum terpasang"
+fi
+
+run_keepalived_check() {
+  local prefix=()
+  if [[ "$(id -u)" -ne 0 ]]; then
+    if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+      prefix=(sudo -n)
+    fi
+  fi
+
+  local ns="minedge-ka-$$"
+  local out=""
+  local rc=0
+
+  if ([[ "$(id -u)" -eq 0 ]] || [[ ${#prefix[@]} -gt 0 ]]) && command -v ip >/dev/null 2>&1 && "${prefix[@]}" ip netns add "${ns}" >/dev/null 2>&1; then
+    "${prefix[@]}" ip netns exec "${ns}" ip link add eth3 type dummy 2>/dev/null || true
+    "${prefix[@]}" ip netns exec "${ns}" ip link set eth3 up 2>/dev/null || true
+    "${prefix[@]}" ip netns exec "${ns}" ip link add br-lan type bridge vlan_filtering 1 2>/dev/null || true
+    "${prefix[@]}" ip netns exec "${ns}" ip link set br-lan up 2>/dev/null || true
+    "${prefix[@]}" ip netns exec "${ns}" ip link add link br-lan name br-lan.10 type vlan id 10 2>/dev/null || true
+    "${prefix[@]}" ip netns exec "${ns}" ip link set br-lan.10 up 2>/dev/null || true
+    if out="$("${prefix[@]}" ip netns exec "${ns}" keepalived -t -f configs/ha/keepalived.conf --log-console 2>&1)"; then
+      echo "[OK]   keepalived -t -f configs/ha/keepalived.conf"
+    else
+      rc=$?
+      echo "[FAIL] keepalived -t -f gagal di netns ${ns} (rc=${rc}):" >&2
+      [[ -n "${out}" ]] && echo "${out}" >&2
+    fi
+    "${prefix[@]}" ip netns del "${ns}" >/dev/null 2>&1 || true
+    return "${rc}"
+  fi
+
+  if out="$(keepalived -t -f configs/ha/keepalived.conf --log-console 2>&1)"; then
+    echo "[OK]   keepalived -t -f configs/ha/keepalived.conf"
+    return 0
+  else
+    rc=$?
+    echo "[FAIL] keepalived -t -f gagal (rc=${rc}):" >&2
+    [[ -n "${out}" ]] && echo "${out}" >&2
+    return "${rc}"
+  fi
+}
+
+if command -v keepalived >/dev/null 2>&1; then
+  run_keepalived_check || exit 1
+else
+  skip_or_fail "keepalived belum terpasang"
 fi
 
 rm -rf tests/__pycache__ adapters/validator/__pycache__ adapters/billing/__pycache__ adapters/mgmt/__pycache__

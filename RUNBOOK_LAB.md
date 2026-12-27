@@ -9,9 +9,12 @@ sudo apt-get update
 sudo apt-get install -y \
   build-essential clang lld pahole flex bison bc dpkg-dev \
   nftables iproute2 tcpdump iperf3 \
-  python3-yaml pyang kea-dhcp4-server kea-dhcp6-server \
+  python3-yaml pyang unbound dns-root-data keepalived \
+  kea-dhcp4-server kea-dhcp6-server \
   mkosi systemd-ukify systemd-repart qemu-system-x86 ovmf
 ```
+
+> **Catatan versi ISC Kea:** Debian Trixie *main* menyediakan **Kea 2.6.3**, sedangkan konfigurasi `minedge` memakai sintaks **Kea 3.x** (`control-sockets` list). Pada Debian Trixie, pasang **Kea 3.0.3+** dari `trixie-backports` (`sudo apt-get install -t trixie-backports kea-dhcp4-server kea-dhcp6-server`) atau repositori resmi ISC Cloudsmith `kea-3-0`. Ubuntu 26.04 LTS (runner CI `ubuntu-latest`) sudah menyertakan **Kea 3.0.3** langsung.
 
 Jalankan audit ketat:
 
