@@ -39,7 +39,7 @@ jobs:
             unbound \
             dns-root-data \
             keepalived \
-            libyang-tools
+            libyang3-tools
 
       - name: Prepare validation directories and report tool versions
         run: |
