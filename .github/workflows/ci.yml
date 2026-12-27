@@ -145,7 +145,7 @@ jobs:
           exit 1
 
       - name: Run BGP + BFD pytest suite
-        run: sudo -E pytest -v tests/test_bgp_bfd.py
+        run: sudo "$(command -v python3)" -m pytest -v tests/test_bgp_bfd.py
 
       - name: Cleanup Containerlab topology
         if: always()
