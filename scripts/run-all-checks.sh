@@ -184,8 +184,9 @@ for r in roots:
     return 0
   fi
 
+  # Pada libyang3 (yanglint 3.x), strict data parsing adalah perilaku default (-n menonaktifkannya).
   local out=""
-  if out="$(timeout 15 yanglint --strict -t config -p "${yang_dir}" yang-models/minedge-services.yang yang-models/examples/valid-profil-1.json </dev/null 2>&1)"; then
+  if out="$(timeout 15 yanglint -t config -p "${yang_dir}" yang-models/minedge-services.yang yang-models/examples/valid-profil-1.json </dev/null 2>&1)"; then
     echo "[OK]   yanglint valid: yang-models/examples/valid-profil-1.json"
   else
     echo "[FAIL] yanglint menolak instance valid (yang_dir=${yang_dir}):" >&2
@@ -196,8 +197,11 @@ for r in roots:
   for bad in \
     yang-models/examples/invalid-libreqos-flowtable.json \
     yang-models/examples/invalid-bng-no-coa-allowlist.json; do
-    if timeout 15 yanglint --strict -t config -p "${yang_dir}" yang-models/minedge-services.yang "${bad}" </dev/null >/dev/null 2>&1; then
+    if out="$(timeout 15 yanglint -t config -p "${yang_dir}" yang-models/minedge-services.yang "${bad}" </dev/null 2>&1)"; then
       echo "[FAIL] yanglint seharusnya menolak instance invalid: ${bad}" >&2
+      return 1
+    elif [[ "${out}" == *"Invalid option"* ]]; then
+      echo "[FAIL] error opsi CLI yanglint saat menguji ${bad}: ${out}" >&2
       return 1
     else
       echo "[OK]   yanglint menolak instance invalid: ${bad}"

@@ -97,7 +97,7 @@ jobs:
                       raise SystemExit(0)
           ' 2>/dev/null || true)"
           if [ -n "${YANG_DIR}" ]; then
-            timeout 15 yanglint --strict -t config -p "${YANG_DIR}" yang-models/minedge-services.yang /tmp/minedge-rendered/minedge-services.instance.json </dev/null
+            timeout 15 yanglint -t config -p "${YANG_DIR}" yang-models/minedge-services.yang /tmp/minedge-rendered/minedge-services.instance.json </dev/null
           else
             echo "[FAIL] ietf-inet-types.yang tidak ditemukan untuk yanglint" >&2
             exit 1

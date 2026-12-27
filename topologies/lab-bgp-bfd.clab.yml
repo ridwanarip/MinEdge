@@ -12,16 +12,20 @@ topology:
     minedge-01:
       kind: frr
       image: quay.io/frrouting/frr:containerlab-10.7.1
-      binds:
-        - ../configs/frr/minedge-01.conf:/etc/frr/frr.conf:ro
-        - ../configs/frr/daemons:/etc/frr/daemons:ro
+      startup-config: ../configs/frr/minedge-01.conf
+      daemons:
+        - bgpd
+        - ospfd
+        - bfdd
 
     isp-upstream-01:
       kind: frr
       image: quay.io/frrouting/frr:containerlab-10.7.1
-      binds:
-        - ../configs/frr/isp-upstream-01.conf:/etc/frr/frr.conf:ro
-        - ../configs/frr/daemons:/etc/frr/daemons:ro
+      startup-config: ../configs/frr/isp-upstream-01.conf
+      daemons:
+        - bgpd
+        - ospfd
+        - bfdd
 
     client-01:
       kind: linux
