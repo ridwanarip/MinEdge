@@ -147,9 +147,36 @@ run_kea_check() {
     prefix=(sudo -n)
   fi
 
+  local ns=""
+  local exec_prefix=("${prefix[@]}")
+  if ({ [[ "$(id -u)" -eq 0 ]] || [[ ${#prefix[@]} -gt 0 ]]; }) && command -v ip >/dev/null 2>&1; then
+    local candidate_ns="minedge-kea-$$"
+    if "${prefix[@]}" ip netns add "${candidate_ns}" >/dev/null 2>&1; then
+      ns="${candidate_ns}"
+      "${prefix[@]}" ip netns exec "${ns}" ip link set lo up 2>/dev/null || true
+      "${prefix[@]}" ip netns exec "${ns}" ip link add br-lan type bridge vlan_filtering 1 2>/dev/null || true
+      "${prefix[@]}" ip netns exec "${ns}" ip link set br-lan up 2>/dev/null || true
+      "${prefix[@]}" ip netns exec "${ns}" ip link add link br-lan name br-lan.10 type vlan id 10 2>/dev/null || true
+      "${prefix[@]}" ip netns exec "${ns}" ip addr add 10.250.0.1/24 dev br-lan.10 2>/dev/null || true
+      "${prefix[@]}" ip netns exec "${ns}" ip -6 addr add 2001:db8:fa::1/64 dev br-lan.10 nodad 2>/dev/null || true
+      "${prefix[@]}" ip netns exec "${ns}" ip link set br-lan.10 up 2>/dev/null || true
+      "${prefix[@]}" ip netns exec "${ns}" ip link add link br-lan name br-lan.300 type vlan id 300 2>/dev/null || true
+      "${prefix[@]}" ip netns exec "${ns}" ip addr add 10.251.0.1/22 dev br-lan.300 2>/dev/null || true
+      "${prefix[@]}" ip netns exec "${ns}" ip link set br-lan.300 up 2>/dev/null || true
+      exec_prefix=("${prefix[@]}" ip netns exec "${ns}")
+    fi
+  fi
+
+  cleanup_kea_ns() {
+    if [[ -n "${ns}" ]]; then
+      "${prefix[@]}" ip netns del "${ns}" >/dev/null 2>&1 || true
+    fi
+  }
+
   local out=""
   local rc=0
-  if out="$("${prefix[@]}" "${bin}" -t "${abs_conf}" 2>&1)"; then
+  if out="$("${exec_prefix[@]}" "${bin}" -t "${abs_conf}" 2>&1)"; then
+    cleanup_kea_ns
     echo "[OK]   ${bin} -t ${conf}"
     return 0
   else
@@ -167,14 +194,15 @@ run_kea_check() {
     if [[ -n "${kea_user}" ]]; then
       if "${prefix[@]}" install -o "${kea_user}" -g "${kea_user}" -m 0640 "${abs_conf}" "${staged}" 2>/dev/null; then
         local run_as=()
-        if command -v sudo >/dev/null 2>&1 && sudo -n -u "${kea_user}" true 2>/dev/null; then
-          run_as=(sudo -n -u "${kea_user}")
-        elif [[ "$(id -u)" -eq 0 ]] && command -v runuser >/dev/null 2>&1; then
-          run_as=(runuser -u "${kea_user}" --)
+        if command -v runuser >/dev/null 2>&1; then
+          run_as=("${exec_prefix[@]}" runuser -u "${kea_user}" --)
+        elif command -v sudo >/dev/null 2>&1 && sudo -n -u "${kea_user}" true 2>/dev/null; then
+          run_as=("${exec_prefix[@]}" sudo -n -u "${kea_user}")
         fi
         if [[ ${#run_as[@]} -gt 0 ]]; then
           if out="$("${run_as[@]}" "${bin}" -t "${staged}" 2>&1)"; then
             "${prefix[@]}" rm -f "${staged}" 2>/dev/null || true
+            cleanup_kea_ns
             echo "[OK]   ${bin} -t ${conf} (staged in /etc/kea as ${kea_user})"
             return 0
           else
@@ -187,8 +215,9 @@ run_kea_check() {
     # Fallback: stage readable by root inside /etc/kea if _kea context wasn't permitted.
     if [[ "${out}" == *"Unable to open file"* ]] || [[ "${out}" == *"Permission denied"* ]]; then
       if "${prefix[@]}" install -o root -g root -m 0644 "${abs_conf}" "${staged}" 2>/dev/null; then
-        if out="$("${prefix[@]}" "${bin}" -t "${staged}" 2>&1)"; then
+        if out="$("${exec_prefix[@]}" "${bin}" -t "${staged}" 2>&1)"; then
           "${prefix[@]}" rm -f "${staged}" 2>/dev/null || true
+          cleanup_kea_ns
           echo "[OK]   ${bin} -t ${conf} (staged in /etc/kea)"
           return 0
         else
@@ -199,6 +228,7 @@ run_kea_check() {
     "${prefix[@]}" rm -f "${staged}" 2>/dev/null || true
   fi
 
+  cleanup_kea_ns
   echo "[FAIL] ${bin} -t ${conf} gagal (rc=${rc}, $("${bin}" -V 2>/dev/null | head -n 1 || echo "${bin} version unknown")):" >&2
   [[ -n "${out}" ]] && echo "${out}" >&2
   return "${rc}"
@@ -242,11 +272,14 @@ run_keepalived_check() {
   local rc=0
 
   if ([[ "$(id -u)" -eq 0 ]] || [[ ${#prefix[@]} -gt 0 ]]) && command -v ip >/dev/null 2>&1 && "${prefix[@]}" ip netns add "${ns}" >/dev/null 2>&1; then
+    "${prefix[@]}" ip netns exec "${ns}" ip link set lo up 2>/dev/null || true
     "${prefix[@]}" ip netns exec "${ns}" ip link add eth3 type dummy 2>/dev/null || true
+    "${prefix[@]}" ip netns exec "${ns}" ip addr add 10.250.20.1/30 dev eth3 2>/dev/null || true
     "${prefix[@]}" ip netns exec "${ns}" ip link set eth3 up 2>/dev/null || true
     "${prefix[@]}" ip netns exec "${ns}" ip link add br-lan type bridge vlan_filtering 1 2>/dev/null || true
     "${prefix[@]}" ip netns exec "${ns}" ip link set br-lan up 2>/dev/null || true
     "${prefix[@]}" ip netns exec "${ns}" ip link add link br-lan name br-lan.10 type vlan id 10 2>/dev/null || true
+    "${prefix[@]}" ip netns exec "${ns}" ip addr add 10.250.0.1/24 dev br-lan.10 2>/dev/null || true
     "${prefix[@]}" ip netns exec "${ns}" ip link set br-lan.10 up 2>/dev/null || true
     if out="$("${prefix[@]}" ip netns exec "${ns}" keepalived -t -f configs/ha/keepalived.conf --log-console 2>&1)"; then
       echo "[OK]   keepalived -t -f configs/ha/keepalived.conf"
