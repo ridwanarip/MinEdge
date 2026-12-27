@@ -1,0 +1,21 @@
+[package]
+name = "minedge-agent"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Core validator, FRR RFC 8212 auditor, Gigawords/CoA helper, and commit-confirm transaction engine for minedge (Profil 1)"
+
+# Inti ini sengaja zero-dependency (std-only) agar dapat dikompilasi dan diuji
+# secara offline, cepat, dan minim attack surface.
+# Dependensi terencana saat integrasi host lab Debian Trixie:
+# - serde / serde_json (serialisasi kontrak JSON/YANG & state transaksi penuh)
+# - tokio + axum / tonic (server RESTCONF & gNMI streaming state bus)
+# - sysrepo FFI (callback datastore running/candidate saat libsysrepo-dev terpasang)
+
+[lib]
+name = "minedge_agent"
+path = "src/lib.rs"
+
+[[bin]]
+name = "minedge-agent"
+path = "src/main.rs"

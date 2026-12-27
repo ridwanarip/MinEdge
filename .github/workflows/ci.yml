@@ -50,3 +50,29 @@ jobs:
 
       - name: Run unified minedge checks (strict)
         run: bash ./scripts/run-all-checks.sh --strict
+
+  rust-validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adapters/rust/minedge-agent
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Run clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run unit tests
+        run: cargo test
+
+      - name: Run CLI smoke checks
+        run: |
+          cargo run -- validate-defaults
+          cargo run -- audit-frr ../../../configs/frr/minedge-01.conf
+          cargo run -- calc-usage 500 3 2048 1

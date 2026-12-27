@@ -190,7 +190,7 @@ Mengikuti prinsip *Application First, Image Second*, mulai dari Debian Stable (m
   - Validasi setiap perubahan skema di CI menggunakan `pyang --strict` dan `yanglint`.
 - [ ] **8.2. Aktifkan Transaksi `candidate` -> `running` (`Sysrepo` + `FRR mgmtd`)**
   - Kompilasi/aktifkan plugin *northbound* FRR (`--enable-sysrepo` / `-M sysrepo`) agar perubahan BGP/OSPF dari `Netopeer2` langsung tervalidasi tanpa mengikis teks `vtysh`.
-  - Bangun **agent adapter (Go atau Rust)** yang berlangganan *callback* Sysrepo untuk `nftables`, `Kea`, `Accel-PPP`, `CAKE`, `strongSwan`, dan `Keepalived`.
+  - Bangun **agent adapter (`Rust`)** yang berlangganan *callback* Sysrepo untuk `nftables`, `Kea`, `Accel-PPP`, `CAKE`, `strongSwan`, dan `Keepalived`.
   - Terapkan **dua-fase commit**: jika satu adapter gagal (mis. JSON Kea tidak valid), kembalikan error agar Sysrepo membatalkan seluruh transaksi.
 - [ ] **8.3. Fitur Keamanan Operator (`commit-confirm` / Safe Mode)**
   - Sediakan mekanisme *auto-rollback* timer (mis. 5 menit) pada perubahan konfigurasi kritis; jika operator tidak menekan konfirmasi karena terkunci di luar router, konfigurasi sebelumnya otomatis pulih.

@@ -95,6 +95,7 @@ python3 -m unittest tests/test_steps_3_4_5.py -v
 ## Langkah 8 — Management Plane & `commit-confirm`
 
 - `adapters/mgmt/transaction.py` — Engine transaksi *two-phase commit* dan *auto-rollback* `commit-confirm` dengan gerbang validasi kontrak & kebijakan FRR.
+- `adapters/rust/minedge-agent/` — Implementasi **Rust** (`std`-only, tanpa dependensi eksternal) untuk validator kontrak IPAM/CGNAT/CoA/Fast-Path, auditor kebijakan FRR RFC 8212, kalkulator Gigawords/CoA RFC 2869/5176, dan engine transaksi `commit-confirm` (`0600` + `sync_all` + atomic rename).
 - `tests/test_steps_6_7_8.py` — Suite `unittest` (9 kasus uji).
 
 ```bash

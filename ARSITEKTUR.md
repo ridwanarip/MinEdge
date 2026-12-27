@@ -21,7 +21,7 @@ Rancangan teknis standar industri untuk membangun **minedge**, sistem operasi da
 
 Pendekatan paling efisien dan rendah risiko adalah **bukan menulis distribusi atau kernel Linux dari nol**, melainkan:
 
-1. **Tahap Pengembangan (MVP & Produksi Awal):** Bangun seluruh *Control & Management Plane* (Sysrepo/YANG, adapter Go/Rust, FRR, `nftables`, Kea, Accel-PPP, WireGuard, Web UI) sebagai **paket aplikasi bersih** di atas **Debian Stable + Kernel Linux LTS**. Pembaruan keamanan `glibc`, `OpenSSL`, dan paket dasar tetap ditangani repositori distro.
+1. **Tahap Pengembangan (MVP & Produksi Awal):** Bangun seluruh *Control & Management Plane* (Sysrepo/YANG, adapter **Rust**, FRR, `nftables`, Kea, Accel-PPP, WireGuard, Web UI) sebagai **paket aplikasi bersih** di atas **Debian Stable + Kernel Linux LTS**. Pembaruan keamanan `glibc`, `OpenSSL`, dan paket dasar tetap ditangani repositori distro.
 2. **Tahap Appliance (Siap Distribusi Massal):** Setelah arsitektur dan kontrak konfigurasi stabil, kemas paket yang sama menggunakan **`mkosi`** (untuk x86_64/server) atau **`Buildroot`** (untuk ARM64/*embedded*) menjadi *image* ISO/disk **immutable A/B** (*read-only SquashFS* + *rollback* otomatis) agar pengalaman operasional terasa *plug-and-play* seperti perangkat MikroTik.
 
 ---
@@ -411,7 +411,7 @@ minedge/
 | **Pembaruan A/B & Signing** | `SquashFS`, `ukify`, `systemd-boot`, `sbsign`, `RAUC` / `systemd-sysupdate` / `OSTree` | Pembaruan atomik, Secure Boot, dan *rollback* otomatis |
 | **Build System C/C++** | `Meson` + `Ninja`, `CMake`, `Autotools` | Kompilasi DPDK, FD.io VPP, FRR, `libyang`, Sysrepo, Netopeer2, Accel-PPP |
 | **YANG & Schema Tooling** | `pyang`, `yanglint`, `sysrepoctl`, `sysrepocfg` | Validasi dan konversi model YANG/OpenConfig |
-| **Management & Agent** | `Go` atau `Rust` (adapter/gNMI/API) · `C` (plugin FRR/eBPF/VPP) | Biner statis ringan, aman memori, dan konkurensi tinggi |
+| **Management & Agent** | **`Rust`** (adapter/gNMI/RESTCONF/API) · `C` (plugin FRR/eBPF/VPP) | Biner statis ringan, aman memori, dan konkurensi tinggi |
 | **Web Console** | `TypeScript` + `React` + `Vite` di belakang `Caddy` / `Nginx` | Antarmuka web statis ringan tanpa ketergantungan runtime berat |
 | **Packaging & Isolasi** | `Docker` / `Podman` (BuildKit), `dpkg-buildpackage` | Build 100% *reproducible* dan paket `.deb` rapi |
 | **Lab & Benchmark** | `Containerlab`, `QEMU/KVM`, `iperf3`, `pktgen`, **Cisco TRex**, `scapy` | Emulasi BGP/EVPN/SRv6 multi-node dan uji *line-rate* pps |
@@ -440,7 +440,7 @@ minedge/
 
 ### Fase 03: YANG / NETCONF Management Plane & Transaksi Atomik (Minggu 11–18)
 - **Target:** Satukan seluruh daemon di bawah satu kontrak skema YANG.
-- **Deliverables:** Sysrepo + Netopeer2 + RESTCONF + gNMI, plugin *northbound* FRR, adapter Go/Rust untuk Kea/`nftables`/Accel-PPP, fitur `commit-confirm` (*Safe Mode*), dan Web Console.
+- **Deliverables:** Sysrepo + Netopeer2 + RESTCONF + gNMI, plugin *northbound* FRR, adapter **Rust** untuk Kea/`nftables`/Accel-PPP, fitur `commit-confirm` (*Safe Mode*), dan Web Console.
 - **Kriteria Penerimaan:** Input tidak valid ditolak pada validasi YANG sebelum menyentuh daemon; perubahan yang memutus manajemen otomatis *rollback*.
 - **Risiko Utama:** Skema YANG kustom yang terlalu menyimpang dari standar OpenConfig/IETF menghambat otomasi pihak ketiga.
 
