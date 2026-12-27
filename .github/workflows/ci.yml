@@ -15,13 +15,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      - name: Install validator dependencies
-        run: python3 -m pip install --upgrade pip pyyaml pyang
+      - name: Install YANG validator
+        run: python3 -m pip install --upgrade pip pyang
 
       - name: Install system check tools
         run: |
@@ -42,37 +47,26 @@ jobs:
           if [ ! -f /var/lib/unbound/root.key ] && [ -f /usr/share/dns/root.key ]; then
             sudo install -D -m 0644 /usr/share/dns/root.key /var/lib/unbound/root.key
           fi
+          rustc --version
+          cargo --version
           nft --version
           kea-dhcp4 -V | head -n 1
           kea-dhcp6 -V | head -n 1
           unbound -V | head -n 1
           keepalived -v 2>&1 | head -n 1
 
+      - name: Lint Rust adapters with clippy
+        working-directory: adapters/rust/minedge-agent
+        run: cargo clippy --all-targets -- -D warnings
+
       - name: Run unified minedge checks (strict)
         run: bash ./scripts/run-all-checks.sh --strict
 
-  rust-validate:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
+      - name: Run Rust CLI smoke checks
         working-directory: adapters/rust/minedge-agent
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Install Rust stable toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-
-      - name: Run clippy
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Run unit tests
-        run: cargo test
-
-      - name: Run CLI smoke checks
         run: |
           cargo run -- validate-defaults
+          cargo run -- validate-contract --yaml ../../../configs/ipam/plan.yaml
           cargo run -- audit-frr ../../../configs/frr/minedge-01.conf
           cargo run -- calc-usage 500 3 2048 1
+          cargo run -- build-coa --user budi@minedge --session-id sess-001 --framed-ip 100.64.0.25 --nas-ip 10.255.0.1

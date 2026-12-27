@@ -1,11 +1,14 @@
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::config_io::{config_from_json_value, config_to_json};
 use crate::contract::{validate_contract, MinedgeConfig};
 use crate::frr::audit_frr_config;
+use crate::json::{parse_json, to_json_string, JsonValue};
 
 static TX_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -30,7 +33,7 @@ pub struct CommitResult {
     pub deadline_ts: Option<f64>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AuditEntry {
     pub tx_id: String,
     pub operator: String,
@@ -42,11 +45,12 @@ pub struct AuditEntry {
 #[derive(Debug, Clone)]
 struct PendingTx {
     tx_id: String,
+    operator: String,
     previous: MinedgeConfig,
     deadline: f64,
 }
 
-/// Menulis file atomik (temp + chmod 0600 + sync_all + rename) agar state tidak corrupt/world-readable.
+/// Menulis file atomik (temp mode 0600 + fchmod 0600 + sync_all + rename).
 pub fn write_atomic_secure(path: &Path, content: &[u8]) -> Result<(), String> {
     let parent = path
         .parent()
@@ -104,7 +108,49 @@ fn utc_epoch_now() -> f64 {
         .unwrap_or(0.0)
 }
 
-/// Engine transaksi dua-fase commit & auto-rollback `commit-confirm` (Langkah 8.2–8.3).
+fn audit_to_json(entry: &AuditEntry) -> JsonValue {
+    let mut m = BTreeMap::new();
+    m.insert("tx_id".to_string(), JsonValue::Str(entry.tx_id.clone()));
+    m.insert(
+        "operator".to_string(),
+        JsonValue::Str(entry.operator.clone()),
+    );
+    m.insert("action".to_string(), JsonValue::Str(entry.action.clone()));
+    m.insert("detail".to_string(), JsonValue::Str(entry.detail.clone()));
+    m.insert("ts".to_string(), JsonValue::Number(entry.ts));
+    JsonValue::Object(m)
+}
+
+fn audit_from_json(val: &JsonValue) -> Result<AuditEntry, String> {
+    let obj = val
+        .as_object()
+        .ok_or_else(|| "Entri audit_log harus berupa objek JSON.".to_string())?;
+    Ok(AuditEntry {
+        tx_id: obj
+            .get("tx_id")
+            .and_then(JsonValue::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        operator: obj
+            .get("operator")
+            .and_then(JsonValue::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        action: obj
+            .get("action")
+            .and_then(JsonValue::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        detail: obj
+            .get("detail")
+            .and_then(JsonValue::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        ts: obj.get("ts").and_then(JsonValue::as_f64).unwrap_or(0.0),
+    })
+}
+
+/// Engine transaksi dua-fase commit & auto-rollback `commit-confirm` dengan persistensi atomik JSON penuh.
 pub struct TransactionManager {
     running: MinedgeConfig,
     hooks: Vec<(String, ApplyHook)>,
@@ -120,15 +166,97 @@ impl TransactionManager {
         hooks: Vec<(String, ApplyHook)>,
         clock: Option<ClockFn>,
         state_path: Option<PathBuf>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, String> {
+        let mut mgr = Self {
             running: initial_config,
             hooks,
             clock: clock.unwrap_or_else(|| Box::new(utc_epoch_now)),
             pending_tx: None,
             state_path,
             audit_log: Vec::new(),
+        };
+        if let Some(path) = mgr.state_path.clone() {
+            if path.exists() {
+                mgr.load_state(&path)?;
+            }
         }
+        Ok(mgr)
+    }
+
+    fn load_state(&mut self, path: &Path) -> Result<(), String> {
+        let raw = fs::read_to_string(path)
+            .map_err(|e| format!("gagal membaca state transaksi '{}': {e}", path.display()))?;
+        let parsed = parse_json(&raw)?;
+        let root = parsed
+            .as_object()
+            .ok_or_else(|| "Format file state transaksi tidak valid.".to_string())?;
+
+        let running_val = root
+            .get("running")
+            .ok_or_else(|| "File state transaksi tidak memiliki field 'running'.".to_string())?;
+        self.running = config_from_json_value(running_val)?;
+
+        self.pending_tx = match root.get("pending_tx") {
+            Some(JsonValue::Object(p)) => {
+                let prev_val = p.get("previous").ok_or_else(|| {
+                    "pending_tx tidak memiliki snapshot 'previous'.".to_string()
+                })?;
+                Some(PendingTx {
+                    tx_id: p
+                        .get("tx_id")
+                        .and_then(JsonValue::as_str)
+                        .ok_or_else(|| "pending_tx.tx_id tidak valid.".to_string())?
+                        .to_string(),
+                    operator: p
+                        .get("operator")
+                        .and_then(JsonValue::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    previous: config_from_json_value(prev_val)?,
+                    deadline: p
+                        .get("deadline")
+                        .and_then(JsonValue::as_f64)
+                        .ok_or_else(|| "pending_tx.deadline tidak valid.".to_string())?,
+                })
+            }
+            Some(JsonValue::Null) | None => None,
+            _ => return Err("Format pending_tx tidak valid.".to_string()),
+        };
+
+        let mut logs = Vec::new();
+        if let Some(arr) = root.get("audit_log").and_then(JsonValue::as_array) {
+            for item in arr {
+                logs.push(audit_from_json(item)?);
+            }
+        }
+        self.audit_log = logs;
+        Ok(())
+    }
+
+    fn save_state(&self) -> Result<(), String> {
+        let Some(path) = &self.state_path else {
+            return Ok(());
+        };
+        let mut root = BTreeMap::new();
+        root.insert("running".to_string(), config_to_json(&self.running));
+        let pending_json = match &self.pending_tx {
+            Some(p) => {
+                let mut m = BTreeMap::new();
+                m.insert("tx_id".to_string(), JsonValue::Str(p.tx_id.clone()));
+                m.insert("operator".to_string(), JsonValue::Str(p.operator.clone()));
+                m.insert("previous".to_string(), config_to_json(&p.previous));
+                m.insert("deadline".to_string(), JsonValue::Number(p.deadline));
+                JsonValue::Object(m)
+            }
+            None => JsonValue::Null,
+        };
+        root.insert("pending_tx".to_string(), pending_json);
+        root.insert(
+            "audit_log".to_string(),
+            JsonValue::Array(self.audit_log.iter().map(audit_to_json).collect()),
+        );
+        let payload = to_json_string(&JsonValue::Object(root));
+        write_atomic_secure(path, payload.as_bytes())
     }
 
     pub fn running(&self) -> &MinedgeConfig {
@@ -147,18 +275,6 @@ impl TransactionManager {
             detail: detail.to_string(),
             ts: (self.clock)(),
         });
-    }
-
-    fn persist_marker(&self, status: &str, tx_id: &str, deadline: Option<f64>) -> Result<(), String> {
-        let Some(ref path) = self.state_path else {
-            return Ok(());
-        };
-        let deadline_str = deadline.map(|d| format!("{d:.3}")).unwrap_or_default();
-        let payload = format!(
-            "status={status}\ntx_id={tx_id}\ndeadline_utc_epoch={deadline_str}\naudit_entries={}\n",
-            self.audit_log.len()
-        );
-        write_atomic_secure(path, payload.as_bytes())
     }
 
     fn apply_all(
@@ -194,7 +310,7 @@ impl TransactionManager {
 
         if self.pending_tx.is_some() {
             self.record(&tx_id, operator, "rejected", "Masih ada commit-confirm aktif.");
-            let _ = self.persist_marker("rejected", &tx_id, None);
+            let _ = self.save_state();
             return CommitResult {
                 ok: false,
                 tx_id,
@@ -212,7 +328,7 @@ impl TransactionManager {
         if !errors.is_empty() {
             let detail = format!("{} error validasi", errors.len());
             self.record(&tx_id, operator, "rejected", &detail);
-            let _ = self.persist_marker("rejected", &tx_id, None);
+            let _ = self.save_state();
             return CommitResult {
                 ok: false,
                 tx_id,
@@ -227,7 +343,7 @@ impl TransactionManager {
         // Fase 2: apply ke seluruh adapter; rollback terbalik hanya pada adapter yang sempat sukses.
         if let Err(err) = self.apply_all(&candidate, Some(&previous)) {
             self.record(&tx_id, operator, "rolled_back", &err);
-            let _ = self.persist_marker("rolled_back", &tx_id, None);
+            let _ = self.save_state();
             return CommitResult {
                 ok: false,
                 tx_id,
@@ -243,12 +359,13 @@ impl TransactionManager {
             let deadline = (self.clock)() + timeout as f64;
             self.pending_tx = Some(PendingTx {
                 tx_id: tx_id.clone(),
+                operator: operator.to_string(),
                 previous,
                 deadline,
             });
             let detail = format!("timeout={timeout}s");
             self.record(&tx_id, operator, "awaiting_confirm", &detail);
-            let _ = self.persist_marker("awaiting_confirm", &tx_id, Some(deadline));
+            let _ = self.save_state();
             return CommitResult {
                 ok: true,
                 tx_id,
@@ -259,7 +376,7 @@ impl TransactionManager {
         }
 
         self.record(&tx_id, operator, "committed", "");
-        let _ = self.persist_marker("committed", &tx_id, None);
+        let _ = self.save_state();
         CommitResult {
             ok: true,
             tx_id,
@@ -280,7 +397,7 @@ impl TransactionManager {
             };
         };
         self.record(&pending.tx_id, operator, "confirmed", "");
-        let _ = self.persist_marker("confirmed", &pending.tx_id, None);
+        let _ = self.save_state();
         CommitResult {
             ok: true,
             tx_id: pending.tx_id,
@@ -308,7 +425,7 @@ impl TransactionManager {
             "rolled_back",
             "commit-confirm kedaluwarsa",
         );
-        let _ = self.persist_marker("rolled_back", &pending.tx_id, None);
+        let _ = self.save_state();
         Some(CommitResult {
             ok: true,
             tx_id: pending.tx_id,
@@ -325,6 +442,8 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    const MINEDGE_FRR: &str = include_str!("../../../../configs/frr/minedge-01.conf");
+
     #[test]
     fn rejects_invalid_candidate_before_calling_hooks() {
         let called = Rc::new(RefCell::new(false));
@@ -340,10 +459,41 @@ mod tests {
             )],
             None,
             None,
-        );
+        )
+        .unwrap();
         let mut bad = MinedgeConfig::baseline_profil_1();
         bad.cgnat_ipv4_prefix = Some("192.168.10.0/24".to_string());
         let res = txm.commit(bad, "admin", None, None, false);
+        assert!(!res.ok);
+        assert_eq!(res.status, CommitStatus::Rejected);
+        assert!(!*called.borrow());
+    }
+
+    #[test]
+    fn rejects_invalid_frr_before_applying() {
+        let called = Rc::new(RefCell::new(false));
+        let called_clone = Rc::clone(&called);
+        let mut txm = TransactionManager::new(
+            MinedgeConfig::baseline_profil_1(),
+            vec![(
+                "frr".to_string(),
+                Box::new(move |_| {
+                    *called_clone.borrow_mut() = true;
+                    Ok(())
+                }),
+            )],
+            None,
+            None,
+        )
+        .unwrap();
+        let bad_frr = format!("{MINEDGE_FRR}\nno bgp ebgp-requires-policy\n");
+        let res = txm.commit(
+            MinedgeConfig::baseline_profil_1(),
+            "admin",
+            Some(&bad_frr),
+            None,
+            false,
+        );
         assert!(!res.ok);
         assert_eq!(res.status, CommitStatus::Rejected);
         assert!(!*called.borrow());
@@ -384,7 +534,8 @@ mod tests {
             ],
             None,
             None,
-        );
+        )
+        .unwrap();
 
         let mut cand = MinedgeConfig::baseline_profil_1();
         cand.acct_interim_interval_sec = 600;
@@ -403,36 +554,71 @@ mod tests {
     }
 
     #[test]
-    fn commit_confirm_auto_rollback_and_secure_state_file() {
-        let now = Rc::new(RefCell::new(1_760_000_000.0));
+    fn commit_confirm_persists_when_confirmed_in_time() {
+        let now = Rc::new(RefCell::new(0.0));
         let clock_ref = Rc::clone(&now);
-        let seen = Rc::new(RefCell::new(Vec::new()));
-        let seen_ref = Rc::clone(&seen);
+        let mut txm = TransactionManager::new(
+            MinedgeConfig::baseline_profil_1(),
+            Vec::new(),
+            Some(Box::new(move || *clock_ref.borrow())),
+            None,
+        )
+        .unwrap();
+        let mut cand = MinedgeConfig::baseline_profil_1();
+        cand.acct_interim_interval_sec = 600;
+        txm.commit(cand, "admin", None, Some(300), false);
+
+        *now.borrow_mut() = 60.0;
+        let conf = txm.confirm("admin");
+        assert!(conf.ok);
+        assert_eq!(conf.status, CommitStatus::Confirmed);
+        assert!(!txm.has_pending_confirm());
+        assert_eq!(txm.running().acct_interim_interval_sec, 600);
+    }
+
+    #[test]
+    fn rejects_second_commit_while_confirm_pending() {
+        let mut txm =
+            TransactionManager::new(MinedgeConfig::baseline_profil_1(), Vec::new(), None, None)
+                .unwrap();
+        let mut cand = MinedgeConfig::baseline_profil_1();
+        cand.acct_interim_interval_sec = 600;
+        assert_eq!(
+            txm.commit(cand.clone(), "admin", None, Some(300), false)
+                .status,
+            CommitStatus::AwaitingConfirm
+        );
+        let second = txm.commit(cand, "admin", None, None, false);
+        assert!(!second.ok);
+        assert_eq!(second.status, CommitStatus::Rejected);
+    }
+
+    #[test]
+    fn persist_and_recover_commit_confirm_across_restart() {
+        let now = Rc::new(RefCell::new(1_760_000_000.0));
+        let clock1 = Rc::clone(&now);
+        let clock2 = Rc::clone(&now);
+        let rolled_to = Rc::new(RefCell::new(Vec::new()));
+        let rolled_ref = Rc::clone(&rolled_to);
 
         let state_dir = std::env::temp_dir().join(format!(
             "minedge-rust-test-{}",
             TX_COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
-        let state_file = state_dir.join("tx_state.meta");
+        let state_file = state_dir.join("tx_state.json");
 
-        let mut txm = TransactionManager::new(
+        let mut txm1 = TransactionManager::new(
             MinedgeConfig::baseline_profil_1(),
-            vec![(
-                "accel".to_string(),
-                Box::new(move |cfg| {
-                    seen_ref.borrow_mut().push(cfg.acct_interim_interval_sec);
-                    Ok(())
-                }),
-            )],
-            Some(Box::new(move || *clock_ref.borrow())),
+            Vec::new(),
+            Some(Box::new(move || *clock1.borrow())),
             Some(state_file.clone()),
-        );
+        )
+        .unwrap();
 
         let mut cand = MinedgeConfig::baseline_profil_1();
         cand.acct_interim_interval_sec = 600;
-        let res = txm.commit(cand, "admin", None, Some(300), false);
+        let res = txm1.commit(cand, "admin", None, Some(300), false);
         assert_eq!(res.status, CommitStatus::AwaitingConfirm);
-        assert!(txm.has_pending_confirm());
 
         #[cfg(unix)]
         {
@@ -441,14 +627,30 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
 
-        *now.borrow_mut() = 1_760_000_100.0;
-        assert!(txm.rollback_if_expired().is_none());
-
+        // Simulasi restart proses setelah 301 detik (instance baru membaca state_file penuh)
         *now.borrow_mut() = 1_760_000_301.0;
-        let rb = txm.rollback_if_expired().unwrap();
+        let mut txm2 = TransactionManager::new(
+            MinedgeConfig::baseline_profil_1(),
+            vec![(
+                "accel".to_string(),
+                Box::new(move |cfg| {
+                    rolled_ref.borrow_mut().push(cfg.acct_interim_interval_sec);
+                    Ok(())
+                }),
+            )],
+            Some(Box::new(move || *clock2.borrow())),
+            Some(state_file),
+        )
+        .unwrap();
+
+        assert!(txm2.has_pending_confirm());
+        assert_eq!(txm2.running().acct_interim_interval_sec, 600);
+
+        let rb = txm2.rollback_if_expired().unwrap();
         assert_eq!(rb.status, CommitStatus::RolledBack);
-        assert_eq!(txm.running().acct_interim_interval_sec, 300);
-        assert_eq!(*seen.borrow(), vec![600, 300]);
+        assert_eq!(txm2.running().acct_interim_interval_sec, 300);
+        assert_eq!(*rolled_to.borrow(), vec![300]);
+        assert!(!txm2.has_pending_confirm());
 
         let _ = fs::remove_dir_all(&state_dir);
     }

@@ -36,8 +36,13 @@ bash -n \
   scripts/run-all-checks.sh
 echo "[OK]   Semua skrip shell lolos bash -n"
 
-echo "=== 2. Audit Kebijakan Statis (FRR, QoS, Hardening) ==="
-python3 adapters/validator/check_frr_policy.py configs/frr/minedge-01.conf
+echo "=== 2. Audit Kebijakan Statis (QoS, Hardening & Adapter Rust) ==="
+if command -v cargo >/dev/null 2>&1; then
+  cargo run --quiet --manifest-path adapters/rust/minedge-agent/Cargo.toml -- audit-frr configs/frr/minedge-01.conf
+  cargo run --quiet --manifest-path adapters/rust/minedge-agent/Cargo.toml -- validate-contract --yaml configs/ipam/plan.yaml
+else
+  skip_or_fail "cargo belum terpasang (audit FRR & kontrak Rust dilewati)"
+fi
 bash ./scripts/audit-qos.sh
 bash ./scripts/audit-hardening.sh
 
@@ -46,19 +51,18 @@ bash ./kernel/build-kernel.sh --source-dir /tmp/linux-7.3 --dry-run
 bash ./image-builder/build-image.sh --dry-run
 bash ./image-builder/test-qemu-ab.sh --image /tmp/minedge.raw --dry-run
 
-echo "=== 4. Unit Test Suite ==="
+echo "=== 4. Test Suite (Rust Adapters + Python Config Checks) ==="
+if command -v cargo >/dev/null 2>&1; then
+  cargo test --manifest-path adapters/rust/minedge-agent/Cargo.toml
+else
+  skip_or_fail "cargo belum terpasang (unit test Rust minedge-agent dilewati)"
+fi
 python3 -m unittest \
-  tests/test_validator.py \
   tests/test_steps_3_4_5.py \
   tests/test_steps_6_7_8.py \
   tests/test_steps_9_10.py -v
 
 echo "=== 5. Pengecekan Tool Opsional (Host Lab / CI Lengkap) ==="
-if python3 -c "import yaml" >/dev/null 2>&1; then
-  python3 adapters/validator/validate_contract.py --yaml configs/ipam/plan.yaml
-else
-  skip_or_fail "PyYAML belum terpasang (validasi configs/ipam/plan.yaml dilewati)"
-fi
 
 run_nft_check() {
   local prefix=()
@@ -221,5 +225,5 @@ else
   skip_or_fail "keepalived belum terpasang"
 fi
 
-rm -rf tests/__pycache__ adapters/validator/__pycache__ adapters/billing/__pycache__ adapters/mgmt/__pycache__
+rm -rf tests/__pycache__
 echo "=== Selesai (skipped=${SKIPPED}) ==="

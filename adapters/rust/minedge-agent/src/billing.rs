@@ -130,4 +130,11 @@ mod tests {
             Some("100.64.0.25")
         );
     }
+
+    #[test]
+    fn coa_rejects_empty_user_and_invalid_ips() {
+        assert!(build_coa_request("   ", Some("sess-1"), None, None, None).is_err());
+        assert!(build_coa_request("budi", None, Some("999.1.1.1"), None, None).is_err());
+        assert!(build_coa_request("budi", Some("sess-1"), None, Some("not-an-ip"), None).is_err());
+    }
 }

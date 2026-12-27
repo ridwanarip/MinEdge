@@ -9,7 +9,7 @@ sudo apt-get update
 sudo apt-get install -y \
   build-essential clang lld pahole flex bison bc dpkg-dev \
   nftables iproute2 tcpdump iperf3 \
-  python3-yaml pyang unbound dns-root-data keepalived \
+  rustc cargo pyang unbound dns-root-data keepalived \
   kea-dhcp4-server kea-dhcp6-server \
   mkosi systemd-ukify systemd-repart qemu-system-x86 ovmf
 ```

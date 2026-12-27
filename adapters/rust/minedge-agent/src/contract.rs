@@ -118,7 +118,7 @@ pub enum QosEngine {
     Libreqos,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VlanConfig {
     pub id: u16,
     pub name: String,
@@ -126,7 +126,7 @@ pub struct VlanConfig {
     pub ipv6: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MinedgeConfig {
     pub kernel_target: String,
     pub profile: String,
@@ -209,7 +209,7 @@ impl MinedgeConfig {
     }
 }
 
-/// Validasi kontrak fail-closed selaras dengan `adapters/validator/validate_contract.py`.
+/// Validasi kontrak fail-closed untuk IPAM, CGNAT RFC 6598, CoA, dan anti-konflik fast-path.
 pub fn validate_contract(config: &MinedgeConfig, allow_profil_2: bool) -> Vec<String> {
     let mut errors = Vec::new();
     let rfc6598 = Ipv4Net {
@@ -389,7 +389,7 @@ pub fn validate_contract(config: &MinedgeConfig, allow_profil_2: bool) -> Vec<St
             );
         }
         if config.qos_engine == QosEngine::Cake {
-            if let Some(ref qos_if) = config.qos_interface {
+            if let Some(qos_if) = &config.qos_interface {
                 if config.bypass_devices.contains(qos_if) {
                     errors.push(format!(
                         "Konflik logika bisnis: flowtable tidak boleh terpasang pada interface CAKE '{qos_if}'"
@@ -472,5 +472,44 @@ mod tests {
         assert!(errs.iter().any(|e| e.contains("PPPoE")));
         assert!(errs.iter().any(|e| e.contains("LibreQoS")));
         assert!(errs.iter().any(|e| e.contains("flowtable_bypass")));
+    }
+
+    #[test]
+    fn allows_profil_2_with_explicit_flag() {
+        let mut cfg = MinedgeConfig::baseline_profil_1();
+        cfg.profile = "profil-2-vpp-dpdk".to_string();
+        assert!(validate_contract(&cfg, false).iter().any(|e| e.contains("MVP")));
+        assert!(validate_contract(&cfg, true).is_empty());
+    }
+
+    #[test]
+    fn rejects_invalid_ipv6_pd_size() {
+        let mut cfg = MinedgeConfig::baseline_profil_1();
+        cfg.ipv6_pd_delegation_size = Some(40);
+        let errs = validate_contract(&cfg, false);
+        assert!(errs.iter().any(|e| e.contains("delegation_size")));
+    }
+
+    #[test]
+    fn rejects_empty_coa_allowlist_and_invalid_radius_ip() {
+        let mut cfg = MinedgeConfig::baseline_profil_1();
+        cfg.bng_enabled = true;
+        cfg.coa_allowlist_cidrs.clear();
+        cfg.radius_servers = vec!["bukan-ip".to_string()];
+        let errs = validate_contract(&cfg, false);
+        assert!(errs.iter().any(|e| e.contains("coa_allowlist")));
+        assert!(errs.iter().any(|e| e.contains("alamat IP tidak valid")));
+    }
+
+    #[test]
+    fn rejects_flowtable_on_cake_interface_without_bng() {
+        let mut cfg = MinedgeConfig::baseline_profil_1();
+        cfg.bng_enabled = false;
+        cfg.flowtable_enabled = true;
+        cfg.bypass_devices = vec!["eth0".to_string()];
+        cfg.qos_engine = QosEngine::Cake;
+        cfg.qos_interface = Some("eth0".to_string());
+        let errs = validate_contract(&cfg, false);
+        assert!(errs.iter().any(|e| e.contains("interface CAKE")));
     }
 }

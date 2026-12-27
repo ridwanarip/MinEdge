@@ -1,8 +1,8 @@
 [package]
 name = "minedge-agent"
 version = "0.1.0"
-edition = "2021"
-rust-version = "1.75"
+edition = "2024"
+rust-version = "1.85"
 description = "Core validator, FRR RFC 8212 auditor, Gigawords/CoA helper, and commit-confirm transaction engine for minedge (Profil 1)"
 
 # Inti ini sengaja zero-dependency (std-only) agar dapat dikompilasi dan diuji

@@ -47,25 +47,24 @@ TRUNK_IF=eth2 sudo ./configs/network/10-minedge-bridge.sh
 WAN=eth0 UP_RATE=100mbit DOWN_RATE=100mbit sudo ./scripts/apply-cake.sh
 ```
 
-## Validator Kontrak IPAM / CGNAT / CoA / Fast-Path
+## Validator Kontrak IPAM / CGNAT / CoA / Fast-Path (Rust)
 
-- `adapters/validator/validate_contract.py` — Validator kebijakan *fail-closed* (kunci kernel `7.3-lts`, kunci MVP `profil-1-kernel-only`, CGNAT dalam RFC 6598, deteksi *overlap* IPv4/IPv6, ukuran IPv6 PD, allowlist CoA non-kosong & non-`/0`, anti-konflik `flowtable` vs QoS/`pppoe-*`).
-- `tests/test_validator.py` — Suite `unittest` (14 kasus uji).
+- `adapters/rust/minedge-agent/src/contract.rs` & `src/config_io.rs` — Validator kebijakan *fail-closed* (kunci kernel `7.3-lts`, kunci MVP `profil-1-kernel-only`, CGNAT dalam RFC 6598, deteksi *overlap* IPv4/IPv6, ukuran IPv6 PD, allowlist CoA non-kosong & non-`/0`, anti-konflik `flowtable` vs QoS/`pppoe-*`) dengan dukungan input `--json` dan `--yaml` tanpa dependensi eksternal.
 
 ```bash
-python3 -m unittest tests/test_validator.py -v
-python3 adapters/validator/validate_contract.py --yaml configs/ipam/plan.yaml
+cargo test --manifest-path adapters/rust/minedge-agent/Cargo.toml
+cargo run --manifest-path adapters/rust/minedge-agent/Cargo.toml -- validate-contract --yaml configs/ipam/plan.yaml
 ```
 
 ## Langkah 3 — Routing Control Plane (`FRRouting` + `BFD`)
 
-- `adapters/validator/check_frr_policy.py` — Auditor statis RFC 8212 (tolak `no bgp ebgp-requires-policy`, wajib blokir `0.0.0.0/0` & `100.64.0.0/10`, wajib `route-map` in/out & `bfd profile`).
+- `adapters/rust/minedge-agent/src/frr.rs` — Auditor statis RFC 8212 (tolak `no bgp ebgp-requires-policy`, wajib blokir `0.0.0.0/0` & `100.64.0.0/10`, wajib `route-map` in/out & `bfd profile`).
 - `tests/test_bgp_bfd.py` — Uji `Containerlab`/`pytest` termasuk failover BFD `< 2.5s` dan pemulihan sesi.
 
 ## Langkah 4 — Layanan IP Inti (`Chrony`, `Unbound`, `ISC Kea 3.x`)
 
 - `configs/chrony/chrony.conf` — Sinkronisasi NTP hanya untuk subnet internal.
-- `configs/unbound/minedge.conf` — Resolver rekursif dengan DNSSEC, `qname-minimisation`, dan `access-control` anti-*open resolver*.
+- `configs/unbound/minedge.conf` — Resolver rekursif dual-stack dengan DNSSEC, `qname-minimisation`, `chroot: ""`, dan `access-control` anti-*open resolver*.
 - `configs/kea/kea-dhcp4.conf` & `kea-dhcp6.conf` — JSON **Kea 3.x** (`control-sockets` list, `id` subnet wajib, parameter DDNS di scope global).
 
 ## Langkah 5 — BNG, AAA & Billing (`Accel-PPP`, `FreeRADIUS`, Gigawords)
@@ -73,11 +72,11 @@ python3 adapters/validator/validate_contract.py --yaml configs/ipam/plan.yaml
 - `configs/accel-ppp/accel-ppp.conf` — Dual-stack `PPPoE`/`IPoE`, MTU `1492`, `/56` PD, 2 server RADIUS redundan, `acct-interim-interval=300` + `jitter=60`, `dae-server` terikat ke IP manajemen `10.250.0.1:3799`.
 - `configs/freeradius/clients.conf` — Template NAS dengan mitigasi *BlastRADIUS* (`require_message_authenticator = yes`).
 - `configs/freeradius/sql_gigawords_view.sql` — View SQL 64-bit anti-bug kuota >4 GB & kolom IPv6 PD.
-- `adapters/billing/accounting.py` — Kalkulator byte RFC 2869 Gigawords & builder CoA RFC 5176 aman (wajib `Acct-Session-Id`/`Framed-IP-Address`).
-- `tests/test_steps_3_4_5.py` — Suite `unittest` (13 kasus uji).
+- `adapters/rust/minedge-agent/src/billing.rs` — Kalkulator byte RFC 2869 Gigawords (`u128` anti-overflow) & builder CoA RFC 5176 aman (wajib `Acct-Session-Id`/`Framed-IP-Address`).
+- `tests/test_steps_3_4_5.py` — Suite `unittest` konsistensi konfigurasi Langkah 4–5 & lintas file.
 
 ```bash
-python3 adapters/validator/check_frr_policy.py configs/frr/minedge-01.conf
+cargo run --manifest-path adapters/rust/minedge-agent/Cargo.toml -- audit-frr configs/frr/minedge-01.conf
 python3 -m unittest tests/test_steps_3_4_5.py -v
 ```
 
@@ -92,11 +91,10 @@ python3 -m unittest tests/test_steps_3_4_5.py -v
 - `configs/opennds/opennds.conf` — Captive portal RFC 8952 di `br-lan.300` terhubung ke `FreeRADIUS`.
 - `configs/ha/keepalived.conf`, `conntrackd.conf` & `minedge-ha-notify.sh` — HA aktif-pasif VRRP + BFD + replikasi FTFW pada link fisik khusus `eth3`.
 
-## Langkah 8 — Management Plane & `commit-confirm`
+## Langkah 8 — Management Plane & `commit-confirm` (Rust)
 
-- `adapters/mgmt/transaction.py` — Engine transaksi *two-phase commit* dan *auto-rollback* `commit-confirm` dengan gerbang validasi kontrak & kebijakan FRR.
-- `adapters/rust/minedge-agent/` — Implementasi **Rust** (`std`-only, tanpa dependensi eksternal) untuk validator kontrak IPAM/CGNAT/CoA/Fast-Path, auditor kebijakan FRR RFC 8212, kalkulator Gigawords/CoA RFC 2869/5176, dan engine transaksi `commit-confirm` (`0600` + `sync_all` + atomic rename).
-- `tests/test_steps_6_7_8.py` — Suite `unittest` (9 kasus uji).
+- `adapters/rust/minedge-agent/` — Engine **Rust** (`std`-only, tanpa dependensi eksternal) untuk validator kontrak (`--json`/`--yaml`), auditor kebijakan FRR RFC 8212, kalkulator Gigawords/CoA RFC 2869/5176, serta *two-phase commit* & *auto-rollback* `commit-confirm` dengan persistensi JSON atomik penuh (`0600` + `fchmod` + `sync_all` + `rename`, recovery `running`/`pending_tx`/`audit_log`).
+- `tests/test_steps_6_7_8.py` — Suite `unittest` artefak QoS, VPN, HA, dan openNDS.
 
 ```bash
 ./scripts/audit-qos.sh
@@ -125,11 +123,11 @@ python3 -m unittest tests/test_steps_9_10.py -v
 
 ## Otomasi Audit, CI & Runbook Host Lab
 
-- `scripts/run-all-checks.sh` — Audit terpadu (`bash -n`, FRR/QoS/Hardening, dry-run kernel & image, seluruh *unit test*, dan validasi `PyYAML`/`nft`/`pyang`/`kea-dhcp4`/`kea-dhcp6`/`unbound-checkconf`/`keepalived`). Tambahkan `--strict` di CI/host build penuh.
-- `.github/workflows/ci.yml` — Pipeline GitHub Actions (`actions/checkout@v7` & `actions/setup-python@v7`, `permissions: contents: read`) yang menjalankan `run-all-checks.sh --strict`.
+- `scripts/run-all-checks.sh` — Audit terpadu (`bash -n`, adapter **Rust** `minedge-agent` + `cargo test`, QoS/Hardening, dry-run kernel & image, suite *config check* Python, dan validasi `nft`/`pyang`/`kea-dhcp4`/`kea-dhcp6`/`unbound-checkconf`/`keepalived`). Tambahkan `--strict` di CI/host build penuh.
+- `.github/workflows/ci.yml` — Pipeline GitHub Actions (`dtolnay/rust-toolchain@stable` + `clippy`, `actions/checkout@v7`, `actions/setup-python@v7`, `permissions: contents: read`) yang menjalankan `run-all-checks.sh --strict` dan *smoke check* CLI Rust.
 - `image-builder/test-qemu-ab.sh` — Uji boot & *rollback* image immutable A/B di `QEMU/KVM` memakai OVMF 4M Debian Trixie dengan salinan `OVMF_VARS_4M.fd` per-VM.
 - `RUNBOOK_LAB.md` — Panduan *end-to-end* di host build Debian Trixie.
-- `adapters/mgmt/transaction.py` kini mendukung `state_path` untuk persistensi atomik (`0600`, `fsync` + `os.replace`) berbasis **UTC epoch** agar *auto-rollback* `commit-confirm` bertahan lintas restart/reboot.
+- `adapters/rust/minedge-agent/src/transaction.rs` mendukung `state_path` untuk persistensi atomik JSON penuh (`0600`, `sync_all` + `rename`) berbasis **UTC epoch** agar *auto-rollback* `commit-confirm` bertahan lintas restart/reboot.
 
 ```bash
 ./scripts/run-all-checks.sh

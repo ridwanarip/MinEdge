@@ -1,45 +1,20 @@
-"""Unit tests untuk artefak Langkah 3, 4, dan 5 minedge.
+"""Unit tests artefak konfigurasi Langkah 4, 5, dan konsistensi lintas file minedge.
 
-Jalankan:
-    python3 -m unittest tests/test_steps_3_4_5.py -v
+Catatan: uji unit validator FRR RFC 8212 & akuntansi Gigawords/CoA telah dipindah ke
+crate Rust `adapters/rust/minedge-agent/` (`src/frr.rs` & `src/billing.rs`).
 """
 
 import json
 import os
 import re
-import sys
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-sys.path.insert(0, os.path.join(ROOT, "adapters", "validator"))
-sys.path.insert(0, os.path.join(ROOT, "adapters", "billing"))
-
-from accounting import build_coa_request, compute_session_usage, compute_total_bytes  # noqa: E402
-from check_frr_policy import audit_frr_config  # noqa: E402
 
 
 def read_text(rel_path: str) -> str:
     with open(os.path.join(ROOT, rel_path), "r", encoding="utf-8") as fh:
         return fh.read()
-
-
-class TestLangkah3FrrPolicy(unittest.TestCase):
-    def test_minedge_frr_config_passes_policy_audit(self):
-        self.assertEqual(audit_frr_config(read_text("configs/frr/minedge-01.conf")), [])
-
-    def test_rejects_disabled_rfc8212(self):
-        bad = read_text("configs/frr/minedge-01.conf") + "\nno bgp ebgp-requires-policy\n"
-        self.assertTrue(any("RFC 8212" in e for e in audit_frr_config(bad)))
-
-    def test_rejects_missing_cgnat_deny(self):
-        bad = read_text("configs/frr/minedge-01.conf").replace("100.64.0.0/10", "192.0.2.0/24")
-        self.assertTrue(any("100.64.0.0/10" in e for e in audit_frr_config(bad)))
-
-    def test_rejects_missing_bfd(self):
-        bad = "\n".join(
-            line for line in read_text("configs/frr/minedge-01.conf").splitlines() if "bfd" not in line
-        )
-        self.assertTrue(any("BFD" in e for e in audit_frr_config(bad)))
 
 
 class TestLangkah4CoreIpServices(unittest.TestCase):
@@ -100,34 +75,6 @@ class TestLangkah5BngBilling(unittest.TestCase):
     def test_freeradius_blastradius_mitigation(self):
         cfg = read_text("configs/freeradius/clients.conf")
         self.assertGreaterEqual(cfg.count("require_message_authenticator = yes"), 2)
-
-    def test_gigawords_over_4gb_accuracy(self):
-        # 3 * 2^32 + 500 = 12_884_902_388 byte (~12 GB)
-        self.assertEqual(compute_total_bytes(500, 3), 12_884_902_388)
-        usage = compute_session_usage(1024, 2, 2048, 5)
-        self.assertEqual(usage["total_input_bytes"], 2 * (1 << 32) + 1024)
-        self.assertEqual(usage["total_output_bytes"], 5 * (1 << 32) + 2048)
-        self.assertEqual(usage["total_bytes"], usage["total_input_bytes"] + usage["total_output_bytes"])
-
-    def test_gigawords_rejects_invalid_inputs(self):
-        with self.assertRaises(ValueError):
-            compute_total_bytes(-1, 0)
-        with self.assertRaises(ValueError):
-            compute_total_bytes(1 << 32, 0)
-        with self.assertRaises(ValueError):
-            compute_total_bytes(0, -2)
-
-    def test_coa_builder_requires_session_or_ip(self):
-        with self.assertRaises(ValueError):
-            build_coa_request(username="budi@minedge")
-        payload = build_coa_request(
-            username="budi@minedge",
-            acct_session_id="sess-001",
-            framed_ip="100.64.0.25",
-            nas_ip="10.255.0.1",
-        )
-        self.assertEqual(payload["Acct-Session-Id"], "sess-001")
-        self.assertEqual(payload["Framed-IP-Address"], "100.64.0.25")
 
 
 class TestCrossFileConsistency(unittest.TestCase):
