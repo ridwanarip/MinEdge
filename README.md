@@ -91,14 +91,18 @@ python3 -m unittest tests/test_steps_3_4_5.py -v
 - `configs/opennds/opennds.conf` — Captive portal RFC 8952 di `br-lan.300` terhubung ke `FreeRADIUS`.
 - `configs/ha/keepalived.conf`, `conntrackd.conf` & `minedge-ha-notify.sh` — HA aktif-pasif VRRP + BFD + replikasi FTFW pada link fisik khusus `eth3`.
 
-## Langkah 8 — Management Plane & `commit-confirm` (Rust)
+## Langkah 8 — Management Plane, RESTCONF RFC 8040 & Web Console
 
-- `adapters/rust/minedge-agent/` — Engine **Rust** (`std`-only, tanpa dependensi eksternal) untuk validator kontrak (`--json`/`--yaml`), auditor kebijakan FRR RFC 8212, kalkulator Gigawords/CoA RFC 2869/5176, serta *two-phase commit* & *auto-rollback* `commit-confirm` dengan persistensi JSON atomik penuh (`0600` + `fchmod` + `sync_all` + `rename`, recovery `running`/`pending_tx`/`audit_log`).
-- `tests/test_steps_6_7_8.py` — Suite `unittest` artefak QoS, VPN, HA, dan openNDS.
+- `adapters/rust/minedge-agent/` — Engine **Rust** (`std`-only, Edition 2024, tanpa dependensi eksternal) untuk validator kontrak (`--json`/`--yaml`), auditor kebijakan FRR RFC 8212, kalkulator Gigawords/CoA RFC 2869/5176, renderer (`nftables`, `kea4`, `apply-cake.sh`, YANG JSON), *two-phase commit* & *auto-rollback* `commit-confirm` (`persist-id` & `cancel-commit`) dengan persistensi JSON atomik penuh (`0600` + `fchmod` + `sync_all` + `rename`), serta server **RESTCONF RFC 8040** (`minedge-agent serve`, `409 Conflict` saat *confirmed-commit* aktif, wajib *bearer token* pada bind non-loopback).
+- `configs/systemd/minedge-agent.service` & `minedge-agent-rollback.{service,timer}` — Unit *hardened* dan watchdog `check-rollback` tiap 15 detik agar rollback bertahan lintas restart.
+- `console.mjs` & `/console` di `preview.mjs` — Web Console ringan (audit kontrak repo, proxy opsional `/api/restconf/*` via `MINEDGE_RESTCONF_URL`, kalkulator Gigawords 64-bit, generator CoA RFC 5176).
+- `scripts/test-restconf-live.sh` — Uji *end-to-end* server RESTCONF live (`401`, `409 Conflict`, `persist-id`, auto-rollback, confirm, audit log).
+- `tests/test_steps_6_7_8.py` & `tests/test_services_e2e.py` — Suite `unittest` artefak QoS, VPN, HA, openNDS, dan keselarasan lintas subsistem.
 
 ```bash
 ./scripts/audit-qos.sh
-python3 -m unittest tests/test_steps_6_7_8.py -v
+./scripts/test-restconf-live.sh
+python3 -m unittest tests/test_steps_6_7_8.py tests/test_services_e2e.py -v
 ```
 
 ## Langkah 9 — Telemetri Off-Box & Hardening `systemd`
@@ -121,13 +125,24 @@ python3 -m unittest tests/test_steps_6_7_8.py -v
 python3 -m unittest tests/test_steps_9_10.py -v
 ```
 
-## Otomasi Audit, CI & Runbook Host Lab
+## Otomasi Audit, CI, Rilis & Runbook Host Lab
 
-- `scripts/run-all-checks.sh` — Audit terpadu (`bash -n`, adapter **Rust** `minedge-agent` + `cargo test`, QoS/Hardening, dry-run kernel & image, suite *config check* Python, dan validasi `nft`/`pyang`/`kea-dhcp4`/`kea-dhcp6`/`unbound-checkconf`/`keepalived`). Tambahkan `--strict` di CI/host build penuh.
-- `.github/workflows/ci.yml` — Pipeline GitHub Actions (`dtolnay/rust-toolchain@stable` + `clippy`, `actions/checkout@v7`, `actions/setup-python@v7`, `permissions: contents: read`) yang menjalankan `run-all-checks.sh --strict` dan *smoke check* CLI Rust.
+- `scripts/run-all-checks.sh` — Audit terpadu (`bash -n`, adapter **Rust** `minedge-agent` + `cargo test`, QoS/Hardening/`swanctl`, dry-run kernel/image/`.deb`, 24 test Python, dan validasi `nft`/`pyang --strict`/`yanglint`/`kea-dhcp4`/`kea-dhcp6`/`unbound-checkconf`/`keepalived`). Tambahkan `--strict` di CI/host build penuh.
+- `.github/workflows/ci.yml` — Pipeline GitHub Actions (`validate` + `bgp-bfd-lab` Containerlab `pytest`) yang sudah mencakup `clippy -D warnings`, `yanglint` 3.x (valid + 2 negatif + hasil render), `test-restconf-live.sh`, build `.deb` (`minedge-agent_0.1.0_amd64.deb`), dan `node --check preview.mjs console.mjs`.
+- `.github/workflows/release-artifacts.yml` — Pipeline rilis (`workflow_dispatch` / tag `v*`) dengan `actions/upload-artifact@v6` & `download-artifact@v8` untuk build `.deb` + `SHA256SUMS`, validasi layout `mkosi`/`sysupdate` A/B, dan publikasi GitHub Release.
+- `packaging/deb/build-minedge-agent-deb.sh` — Builder paket `.deb` (`minedge-agent`, `minedge-agent.service`, `minedge-agent-rollback.{service,timer}`, `/etc/minedge/plan.yaml`).
 - `image-builder/test-qemu-ab.sh` — Uji boot & *rollback* image immutable A/B di `QEMU/KVM` memakai OVMF 4M Debian Trixie dengan salinan `OVMF_VARS_4M.fd` per-VM.
 - `RUNBOOK_LAB.md` — Panduan *end-to-end* di host build Debian Trixie.
 - `adapters/rust/minedge-agent/src/transaction.rs` mendukung `state_path` untuk persistensi atomik JSON penuh (`0600`, `sync_all` + `rename`) berbasis **UTC epoch** agar *auto-rollback* `commit-confirm` bertahan lintas restart/reboot.
+
+## Catatan Status Implementasi (Terakhir Diverifikasi: CI Run #17)
+
+- **Sudah selesai & teruji di CI (`skipped=0`):** validator kontrak, auditor FRR RFC 8212, kalkulator Gigawords/CoA, renderer, engine `commit-confirm` (`persist-id`/`cancel-commit`), server RESTCONF RFC 8040 live test, watchdog `systemd`, Web Console `/console`, 40 test Rust, 24 test Python, `bgp-bfd-lab` (5/5 `pytest`), dan build `.deb` (334K).
+- **Belum selesai (tahap integrasi host lab & produksi):**
+  1. Hook *apply/reload/rollback* daemon hidup di `minedge-agent` (`nft -f`, Kea control socket, `accel-cmd`, `swanctl`, FRR `-M sysrepo` / `Sysrepo` + `Netopeer2`).
+  2. TLS/mTLS, RBAC multi-pengguna, server gNMI (gRPC), DDNS Kea→Unbound aktif, dan CRUD operasional penuh pada Web Console.
+  3. Uji nyata di VM/bare-metal: tag rilis `v0.1.0` (`release-artifacts.yml`), boot Kernel 7.3 LTS, uji beban/failover layanan Langkah 4–7, serta build & uji rollback image `mkosi` A/B di `QEMU/KVM`.
+  4. Profil 2 (`FD.io VPP + DPDK`, Wi-Fi controller, OCP SAI) sengaja ditunda pasca-MVP.
 
 ```bash
 ./scripts/run-all-checks.sh

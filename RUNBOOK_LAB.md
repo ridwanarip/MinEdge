@@ -74,3 +74,24 @@ cp /usr/src/linux-image-7.3*-minedge_*.deb image-builder/packages-7.3-lts/
 ```
 
 Uji *rollback*: dorong rilis uji yang sengaja dirusak ke server update (bertanda tangan GPG untuk `Verify=yes`), pastikan `systemd-sysupdate` menulis ke slot `_empty`, reboot, lalu verifikasi `systemd-boot` mengembalikan boot ke slot sebelumnya setelah `TriesLeft=3` habis.
+
+## 7. Langkah 8 — Uji Live RESTCONF RFC 8040, Watchdog Rollback & Web Console
+
+```bash
+# Uji otomatis server RESTCONF (401, 409 Conflict, persist-id, auto-rollback, audit-log)
+./scripts/test-restconf-live.sh
+
+# Build & pasang paket .deb minedge-agent (termasuk rollback timer 15s)
+./packaging/deb/build-minedge-agent-deb.sh --out-dir /tmp/minedge-deb
+sudo dpkg -i /tmp/minedge-deb/minedge-agent_*.deb
+sudo systemctl enable --now minedge-agent.service minedge-agent-rollback.timer
+
+# Jalankan server RESTCONF lokal (loopback) + Web Console proxy
+export MINEDGE_RESTCONF_TOKEN="<RANDOM_TOKEN>"
+minedge-agent serve --bind 127.0.0.1:8080 --state /var/lib/minedge-agent/tx_state.json --token-env MINEDGE_RESTCONF_TOKEN &
+MINEDGE_RESTCONF_URL=http://127.0.0.1:8080 node preview.mjs
+# buka http://localhost:3000/console
+```
+
+> Catatan keamanan: bind non-loopback pada `minedge-agent serve` wajib memakai `--token-env`, dan produksi harus ditaruh di belakang reverse proxy HTTPS/mTLS dengan RBAC.
+
